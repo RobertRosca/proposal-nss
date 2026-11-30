@@ -50,31 +50,11 @@ fn exists(no: u32) -> Result<bool, Fail> {
     }
 }
 
-// With Service::Strict (NSS service `proposal`, hosts that mount the exp tree) the proposal directory
-// must exist too, so nobody can switch to a proposal user without one. Service `proposal_nodir`
-// (Service::NoDir, hosts without the tree) skips that check.
-// Returns the proposal dir found, scanned when Strict or `need_dirs` (the caller builds
-// a passwd entry), so the exp tree is read once per lookup.
+// NSS service: `proposal` (Strict) or `proposal_nodir` (NoDir).
 #[derive(Clone, Copy, PartialEq)]
 enum Service {
     Strict,
     NoDir,
-}
-
-fn live(no: u32, svc: Service, need_dirs: bool) -> Result<Option<Option<std::path::PathBuf>>, Fail> {
-    let require_prop_dir = svc == Service::Strict;
-    if !exists(no)? {
-        return Ok(None);
-    }
-    if !(require_prop_dir || need_dirs) {
-        return Ok(Some(None));
-    }
-    match proposal_dir(no, &exp_dir()) {
-        Ok(None) if require_prop_dir => Ok(None),
-        Ok(d) => Ok(Some(d)),
-        Err(e) if require_prop_dir => Err(e),
-        Err(_) => Ok(Some(None)),
-    }
 }
 
 fn name_to_no(name: &str) -> Option<u32> {
@@ -87,12 +67,10 @@ fn name_to_no(name: &str) -> Option<u32> {
 
 // Home = {exp_dir}/{instrument}/{cycle}/p{no:06}/scratch/.exfl_prop_syn-home. The uid only encodes
 // the proposal number, so find instrument/cycle by scanning {exp_dir}/*/*/p{no:06} (one readdir
-// per instrument; no caching, so new proposals appear immediately). The scan returns on the first
-// match: a proposal in several cycles/instruments (none on Maxwell) gets whichever readdir lists
-// first. No match, or any I/O error (GPFS unmounted, permissions): "/". With
-// `proposal_nodir` the user is still returned (its existence is decided by the group, not
-// the filesystem), and we never panic or block on anything but readdir/stat. With
-// `proposal`, an I/O error other than ENOENT is Unavail rather than "no such proposal".
+// per instrument; no caching, so new proposals appear immediately). Proposals are unique, so the
+// scan returns on the first match. Only service `proposal` scans. No match, or ENOENT/ENOTDIR on the
+// way, is "no such proposal"; any other I/O error with no match is Unavail. `proposal_nodir` never
+// calls this. We never panic or block on anything but readdir/stat.
 fn proposal_dir(no: u32, exp_dir: &str) -> Result<Option<std::path::PathBuf>, Fail> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
     // ENOTDIR: a file where a dir is expected. A symlink loop (ELOOP) is neither, so it is an error.
@@ -184,11 +162,21 @@ fn found<T>(v: Result<Option<T>, Fail>) -> Response<T> {
     }
 }
 
-// Cheap id/name check first, so misses never touch the group or the exp tree; then liveness.
-fn lookup<T>(no: Option<u32>, svc: Service, need_dirs: bool, build: impl FnOnce(u32, Option<std::path::PathBuf>) -> T) -> Response<T> {
+// Cheap id/name check first, so misses never touch the group or the exp tree; then the group.
+// With Service::Strict (NSS service `proposal`, hosts that mount the exp tree) the proposal directory
+// must exist too, so nobody can switch to a proposal user without one; `build` gets that dir.
+// Service::NoDir (`proposal_nodir`, hosts without the tree) never reads the filesystem: the group decides
+// and `build` gets None (pw_dir "/").
+fn lookup<T>(no: Option<u32>, svc: Service, build: impl FnOnce(u32, Option<std::path::PathBuf>) -> T) -> Response<T> {
     found((|| {
         let Some(n) = no else { return Ok(None) };
-        Ok(live(n, svc, need_dirs)?.map(|d| build(n, d)))
+        if !exists(n)? {
+            return Ok(None);
+        }
+        if svc == Service::NoDir {
+            return Ok(Some(build(n, None)));
+        }
+        Ok(proposal_dir(n, &exp_dir())?.map(|d| build(n, Some(d))))
     })())
 }
 
@@ -204,18 +192,16 @@ macro_rules! service {
                 Response::Success(vec![])
             }
             fn get_entry_by_uid(uid: uid_t) -> Response<Passwd> {
-                lookup(id_to_no(uid), Service::$ty, true, passwd)
+                lookup(id_to_no(uid), Service::$ty, passwd)
             }
             fn get_entry_by_name(name: String) -> Response<Passwd> {
-                lookup(name_to_no(&name), Service::$ty, true, passwd)
+                lookup(name_to_no(&name), Service::$ty, passwd)
             }
         }
         libnss_initgroups_hooks!($ident, $ty);
         impl InitgroupsHooks for $ty {
             fn get_entries_by_user(user: String) -> Response<Vec<Group>> {
-                lookup(name_to_no(&user), Service::$ty, false, |n, _| {
-                    vec![member(id_of(n)), member(SUPP_GID)]
-                })
+                lookup(name_to_no(&user), Service::$ty, |n, _| vec![member(id_of(n)), member(SUPP_GID)])
             }
         }
     };

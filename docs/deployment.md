@@ -98,20 +98,18 @@ file { '/etc/sudoers.d/proposal-spawner':
 ### Home directory
 
 `pw_dir` is `/gpfs/exfel/exp/{instrument}/{cycle}/p{no:06}/scratch/.exfl_prop_syn-home`. The uid only
-encodes the proposal number, so the module scans `/gpfs/exfel/exp/*/*/p{no:06}` on every passwd lookup
-(no cache; new proposals show up at once). The scan stops at the first match, so a proposal
-present in several cycles gets whichever directory the filesystem lists first (none on Maxwell).
-If none match (or the exp tree is unreadable, e.g. GPFS not
-mounted) `pw_dir` is `/` (like `nobody` on RHEL): root-owned and always present, so
-`mkhomedir_helper` leaves it alone and nothing is created. The user itself stays
-visible, since existence is decided by the proposal group (only with `proposal_nodir`). The
-module never creates a home. For a found directory the Slurm prolog's `mkhomedir_helper` creates
-`{dir}/scratch/.exfl_prop_syn-home`; for `/` it sees an existing directory and does nothing.
+encodes the proposal number, so with `proposal` the module scans `/gpfs/exfel/exp/*/*/p{no:06}` on every
+passwd lookup (no cache; new proposals show up at once). `proposal_nodir` never reads the filesystem: its
+`pw_dir` is always `/` (like `nobody` on RHEL), even if the proposal directory exists. `/` is root-owned
+and always present, so `mkhomedir_helper` leaves it alone and nothing is created. The user stays visible, since
+existence is decided by the proposal group. The module never creates a home. For a found directory
+the Slurm prolog's `mkhomedir_helper` creates `{dir}/scratch/.exfl_prop_syn-home`; for `/` it sees an
+existing directory and does nothing.
 
 ### Lookup failures
 
 A failed `getgrgid_r` (sssd/LDAP `EAGAIN`/`EIO`, or `ERANGE` at the 1 MiB cap) returns `TRYAGAIN`, and
-with `proposal` an I/O error on the exp tree other than `ENOENT` returns `UNAVAIL`, so callers
+with `proposal` an I/O error on the exp tree other than `ENOENT`/`ENOTDIR` returns `UNAVAIL`, so callers
 see an error and not an authoritative "no such user". passwd lookups set `errno` to `EAGAIN`
 (`TRYAGAIN`) or `EIO` (`UNAVAIL`). A tree scan error counts only when no proposal directory was
 found in any readable subtree. The libnss glue forces `ENOENT` on every non-success initgroups

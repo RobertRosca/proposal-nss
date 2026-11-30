@@ -1,6 +1,6 @@
 // Needs a running single-node Slurm; see Dockerfile and .config/nextest.toml.
 mod common;
-use common::slurm::{EXP, SCRATCH, assert_lookup_identical, clear, exp_fixture, job, log, node_state, prop, wait};
+use common::slurm::{assert_lookup_identical, clear, job, log, node_state, prop, wait};
 use common::{ok, run};
 use rstest::rstest;
 use std::fs;
@@ -179,27 +179,11 @@ fn allowgroups_real_plus_synthetic_group_accepts_proposal_user() {
 // PrologFlags=Alloc,Contain,Serial). They trace to /var/log/slurm/{prolog,epilog}-test.<user>.log.
 // Exp tree (outside /tmp: the epilog rm -rf deletes the user's files there): /gpfs/exfel/exp (the production EXP_DIR); p001237 exists there, p001238 does not.
 
-/// The prolog checks /home/$SLURM_JOB_USER (never exists for synthetic users), so mkhomedir_helper
-/// runs on every job; with the proposal dir present it creates the module's pw_dir.
-#[test]
-fn prolog_mkhomedir_creates_pw_dir_under_proposal_scratch() {
-    exp_fixture();
-    let home = format!("{EXP}/scratch/.exfl_prop_syn-home");
-    let _ = fs::remove_dir_all(&home);
-    clear(7);
-    assert!(job("prolog-home", &prop(1237), "debug", "true").0);
-    assert_eq!(node_state(), "idle");
-    assert!(std::path::Path::new(&home).is_dir(), "{home} missing; prolog log:\n{}", log("prolog", 7));
-    assert!(!std::path::Path::new("/home/euxfel-p001237").exists());
-    // created through the scratch symlink, owned by the proposal user
-    assert!(fs::symlink_metadata(format!("{EXP}/scratch")).unwrap().is_symlink());
-    let real = format!("{SCRATCH}/.exfl_prop_syn-home");
-    assert_eq!(std::os::unix::fs::MetadataExt::uid(&fs::metadata(&real).unwrap()), 600012372, "{real}");
-}
-
+/// Under `proposal_nodir` (the container default) p001237 has a real 0550 xdata dir but is never scanned:
+/// root, slurm and a non-member all resolve it identically, with pw_dir "/".
 #[test]
 fn passwd_lookup_identical_for_root_slurm_and_non_member() {
-    assert_lookup_identical();
+    assert_lookup_identical("/");
 }
 
 /// Without a proposal dir pw_dir is "/": root-owned, so mkhomedir_helper creates nothing (no shared

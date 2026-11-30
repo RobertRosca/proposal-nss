@@ -87,7 +87,8 @@ enum Want {
 // `require` selects the NSS service `proposal` over `proposal_nodir`. Proposal 1235 has no external group.
 #[rstest]
 // other proposals' dirs and plain files must not confuse the glob
-#[case::home_from_instrument_and_cycle(&["FXE/202230/p001234", "FXE/202230/p001235", "SPB/202230/p009999"], false, 1234, Want::Home("FXE/202230/p001234"))]
+#[case::home_from_instrument_and_cycle(&["FXE/202230/p001234", "FXE/202230/p001235", "SPB/202230/p009999"], true, 1234, Want::Home("FXE/202230/p001234"))]
+#[case::nodir_never_scans_so_home_is_root_even_with_dir(&["FXE/202230/p001234"], false, 1234, Want::Fallback)]
 #[case::nodir_with_unrelated_dir_is_root(&["FXE/202230/p001235"], false, 1234, Want::Fallback)]
 #[case::require_hides_user_without_dir(&["FXE/202230/p001235"], true, 1234, Want::Absent)]
 #[case::require_keeps_user_with_dir(&["FXE/202230/p001234"], true, 1234, Want::Home("FXE/202230/p001234"))]
@@ -112,12 +113,4 @@ fn home_dir(#[case] dirs: &[&str], #[case] require: bool, #[case] no: u32, #[cas
         _ => &[&id, "3555"],
     };
     assert_eq!(out.split_whitespace().skip(1).collect::<Vec<_>>(), want_ids, "{out}");
-}
-
-#[test]
-fn missing_exp_dir_falls_back() {
-    // exp tree absent (GPFS not mounted): same fallback as a missing proposal dir
-    let t = FakeExp::new(&[]);
-    std::fs::remove_dir(t.0.path()).unwrap();
-    assert_eq!(dir_of(U, false), "/");
 }

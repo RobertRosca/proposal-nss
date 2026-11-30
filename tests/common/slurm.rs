@@ -62,11 +62,11 @@ pub fn exp_fixture() {
 
 /// The module only needs to traverse the cycle dir to see p{no}: lookups must not depend on the
 /// caller being able to enter the 0550 xdata:xdata p{no} (slurmctld runs as `slurm`, users are non-members).
-pub fn assert_lookup_identical() {
+pub fn assert_lookup_identical(home: &str) {
     exp_fixture();
     for key in ["euxfel-p001237", "600012372"] {
         let want = ok("getent", &["passwd", key]);
-        assert!(want.contains(&format!(":{EXP}/scratch/.exfl_prop_syn-home:")), "{want}");
+        assert!(want.contains(&format!(":{home}:")), "{want}");
         for user in ["slurm", "outsider"] {
             assert_eq!(ok("runuser", &["-u", user, "--", "getent", "passwd", key]), want, "{key} as {user}");
         }

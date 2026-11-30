@@ -1,6 +1,6 @@
 // Needs a running single-node Slurm; see Dockerfile and .config/nextest.toml.
 mod common;
-use common::slurm::{EXP, assert_lookup_identical, clear, exp_fixture, job, log, node_state, prop, uid, wait};
+use common::slurm::{EXP, SCRATCH, assert_lookup_identical, clear, exp_fixture, job, log, node_state, prop, uid, wait};
 use common::{ok, require_prop_dir};
 use std::fs;
 
@@ -33,12 +33,17 @@ fn require_prop_dir_accepts_job_for_proposal_with_dir() {
     assert!(accepted && out.contains("ran as euxfel-p001237"), "{out}");
     assert_eq!(node_state(), "idle", "{}", log("prolog", 7));
     assert!(std::path::Path::new(&home).is_dir(), "{home} missing");
+    assert!(!std::path::Path::new("/home/euxfel-p001237").exists());
+    // created through the scratch symlink, owned by the proposal user
+    assert!(fs::symlink_metadata(format!("{EXP}/scratch")).unwrap().is_symlink());
+    let real = format!("{SCRATCH}/.exfl_prop_syn-home");
+    assert_eq!(std::os::unix::fs::MetadataExt::uid(&fs::metadata(&real).unwrap()), 600012372, "{real}");
 }
 
 #[test]
 fn require_prop_dir_lookup_identical_for_root_slurm_and_non_member() {
     let _g = require_prop_dir();
-    assert_lookup_identical();
+    assert_lookup_identical(&format!("{EXP}/scratch/.exfl_prop_syn-home"));
 }
 
 fn job_field(id: &str, key: &str) -> String {
