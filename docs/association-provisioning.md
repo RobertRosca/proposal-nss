@@ -18,7 +18,7 @@ The order matters:
 
 1. Create the proposal group in LDAP.
 1. Check that `getent passwd euxfel-pNNNNNN` works on the slurmctld host (which needs
-   `require_prop_dir = false` if it does not mount the exp tree, see [deployment.md](deployment.md)).
+   service `proposal_nodir` if it does not mount the exp tree, see [deployment.md](deployment.md)).
 1. Run `sacctmgr add`.
 
 If the slurmctld host could not resolve the user when the association was added, the association stays
