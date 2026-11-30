@@ -99,8 +99,9 @@ file { '/etc/sudoers.d/proposal-spawner':
 
 `pw_dir` is `/gpfs/exfel/exp/{instrument}/{cycle}/p{no:06}/scratch/.exfl_prop_syn-home`. The uid only
 encodes the proposal number, so the module scans `/gpfs/exfel/exp/*/*/p{no:06}` on every passwd lookup
-(no cache; new proposals show up at once). If several proposal directories match, the
-lexicographically smallest path wins. If none match (or the exp tree is unreadable, e.g. GPFS not
+(no cache; new proposals show up at once). The scan stops at the first match, so a proposal
+present in several cycles gets whichever directory the filesystem lists first (none on Maxwell).
+If none match (or the exp tree is unreadable, e.g. GPFS not
 mounted) `pw_dir` is `/tmp/{user}`, e.g. `/tmp/euxfel-p001240`; the user itself stays
 visible, since existence is decided by the proposal group (only with `proposal_nodir`). The
 module never creates either directory; the Slurm prolog's `mkhomedir_helper` does.
