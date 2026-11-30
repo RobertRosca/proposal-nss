@@ -177,7 +177,7 @@ fn allowgroups_real_plus_synthetic_group_accepts_proposal_user() {
 
 // Production prolog/epilog (sanitised copies in tests/fixtures/prod-prolog, installed as /etc/slurm/slurm_{prolog,epilog}.sh,
 // PrologFlags=Alloc,Contain,Serial). They trace to /var/log/slurm/{prolog,epilog}-test.<user>.log.
-// Exp tree (outside /tmp: the epilog rm -rf deletes the user's files there): /fake-exp (exp_dir in /etc/proposal-nss.conf); p001237 exists there, p001238 does not.
+// Exp tree (outside /tmp: the epilog rm -rf deletes the user's files there): /gpfs/exfel/exp (the production EXP_DIR); p001237 exists there, p001238 does not.
 
 /// The prolog checks /home/$SLURM_JOB_USER (never exists for synthetic users), so mkhomedir_helper
 /// runs on every job; with the proposal dir present it creates the module's pw_dir.

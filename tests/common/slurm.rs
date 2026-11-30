@@ -41,7 +41,7 @@ pub fn prop(no: u32) -> Vec<String> {
     vec!["--uid".into(), uid(no), "--gid".into(), "15355".into()]
 }
 
-pub const EXP: &str = "/fake-exp/FXE/202201/p001237";
+pub const EXP: &str = "/gpfs/exfel/exp/FXE/202201/p001237";
 pub const SCRATCH: &str = "/fake-scratch/FXE/202201/p001237";
 
 /// Production layout of p001237 (POSIX approximation of the NFSv4 ACLs): p{no} is 0550 xdata:xdata,
@@ -56,7 +56,7 @@ pub fn exp_fixture() {
     if fs::symlink_metadata(&link).is_err() {
         std::os::unix::fs::symlink(SCRATCH, &link).unwrap();
     }
-    ok("chown", &["xdata:xdata", "/fake-exp/FXE/202201", EXP]);
+    ok("chown", &["xdata:xdata", "/gpfs/exfel/exp/FXE/202201", EXP]);
     ok("chmod", &["550", EXP]);
 }
 

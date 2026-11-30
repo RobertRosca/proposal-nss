@@ -9,7 +9,7 @@ default-filter = 'not (binary(sudo) or binary(slurm) or binary(slurm_conf))'
 command = 'tests/scripts/in-userns.sh'
 
 # cargo only builds the cdylib for `cargo build`, not for tests. The nss tests load this test-conf
-# build (conf path from PROPOSAL_NSS_CONF); its own target dir keeps the feature out of regular builds.
+# build (exp dir from PROPOSAL_NSS_EXP_DIR); its own target dir keeps the feature out of regular builds.
 [scripts.setup.build-module]
 command = 'cargo build --lib --features test-conf --target-dir target/test-conf'
 
@@ -49,7 +49,7 @@ setup = 'slurm'
 default-filter = 'all()'
 fail-fast = false
 
-# slurm_conf tests rewrite the shared proposal-nss.conf, hiding proposal users without a dir
+# slurm_conf tests rewrite the shared nsswitch.conf, hiding proposal users without a dir
 # from every daemon: run them with the whole test pool to themselves.
 [[profile.ci.overrides]]
 filter = 'binary(slurm_conf)'

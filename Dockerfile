@@ -97,7 +97,7 @@ FROM scratch AS rpms
 COPY --from=rpm-build /root/rpmbuild/RPMS /
 COPY --from=rpm-build /root/rpmbuild/SRPMS /srpms
 
-# Stage 4: install the RPM, build the test binaries, add the test-only config.
+# Stage 4: install the RPM, build the test binaries, add the test-only setup.
 FROM base AS test
 WORKDIR /src
 # only what the build and tests read, so edits to docs, CI or packaging specs keep the compile layer
@@ -117,17 +117,17 @@ EOT
 RUN --mount=type=bind,from=rpm-build,source=/root/rpmbuild/RPMS/x86_64,target=/rpms <<EOT
 #!/bin/bash
 set -euo pipefail
-# module and conf come from the package; it ships the sudoers rule only as a %doc (Puppet installs it)
+# the module comes from the package; it ships the sudoers rule only as a %doc (Puppet installs it)
 dnf -y install /rpms/proposal-nss-[0-9]*.rpm
 dnf clean all
 rpm -q proposal-nss
 test -f /usr/lib64/libnss_proposal.so.2
-test -f /etc/proposal-nss.conf
+test -L /usr/lib64/libnss_proposal_nodir.so.2
 install -m440 packaging/etc/sudoers.d/proposal-spawner /etc/sudoers.d/proposal-spawner
-# the container is head node too: proposal users without a dir must resolve (tests opt in to require_prop_dir)
-echo 'require_prop_dir = false' >> /etc/proposal-nss.conf
 install -m755 tests/fixtures/prod-prolog/*.sh /etc/slurm/
-# production order (maxwell); without a running sssd, sss returns UNAVAIL and lookups continue
-sed -i -E 's/^(passwd|group):.*/\1: files sss systemd proposal/' /etc/nsswitch.conf
+# production order (maxwell); without a running sssd, sss returns UNAVAIL and lookups continue.
+# proposal_nodir: the container is head node too, so proposal users without a dir must resolve
+# (slurm_conf tests switch to `proposal`, i.e. require_prop_dir)
+sed -i -E 's/^(passwd|group):.*/\1: files sss systemd proposal_nodir/' /etc/nsswitch.conf
 EOT
 ENTRYPOINT ["cargo", "nextest", "run", "--profile", "ci", "--release"]

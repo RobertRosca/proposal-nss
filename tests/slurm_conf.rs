@@ -4,10 +4,11 @@ use common::slurm::{EXP, assert_lookup_identical, clear, exp_fixture, job, log, 
 use common::{ok, require_prop_dir};
 use std::fs;
 
-// Tests that switch the module for every daemon via require_prop_dir() (the fixture conf turns it
-// off) for the guard's lifetime. The single container is head and compute node at once, so every
-// daemon sees the setting; this binary runs exclusively (`threads-required` in .config/nextest.toml)
-// because proposal users without a dir vanish. Conf-changing slurm tests belong here, not in slurm.rs.
+// Tests that switch every daemon from `proposal_nodir` (the container default) to `proposal` via
+// require_prop_dir(), which rewrites /etc/nsswitch.conf for the guard's lifetime. The single container
+// is head and compute node at once, so every daemon sees the switch; this binary runs exclusively
+// (`threads-required` in .config/nextest.toml) because proposal users without a dir vanish.
+// NSS-service-switching slurm tests belong here, not in slurm.rs.
 
 /// With require_prop_dir the proposal user does not resolve without its dir: sbatch rejects the job
 /// at submit time and the prolog never runs, so no fallback home is created.
@@ -96,7 +97,7 @@ fn require_prop_dir_holds_job_when_dir_vanishes_before_launch() {
     let id = id.trim().to_string();
 
     let g = require_prop_dir();
-    fs::remove_dir_all("/fake-exp/FXE/202201/p001237").unwrap();
+    fs::remove_dir_all("/gpfs/exfel/exp/FXE/202201/p001237").unwrap();
     // the reason is set before the requeue finishes (job still COMPLETING), so wait for both
     let (mut reason, mut state) = (String::new(), String::new());
     wait(60, || {
