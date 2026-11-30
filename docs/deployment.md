@@ -124,12 +124,12 @@ and the module answers `NOTFOUND`. The `TRYAGAIN` mapping only applies when the 
 
 ### Require proposal directory
 
-Service `proposal` is for hosts that mount the exp tree (the allocation nodes). A
+Service `proposal` is for hosts that mount the exp tree (login and compute nodes). A
 proposal user is then visible, to passwd and initgroups lookups alike, only while `/gpfs/exfel/exp/*/*/p{no:06}` exists, so `sudo -u` and job launch fail for a proposal without a
 directory and `pw_dir` is never the fallback home. Only that directory is required; the
 `scratch/.exfl_prop_syn-home` home is created by `mkhomedir_helper`.
 
-Use `proposal_nodir` on hosts without the tree (head nodes). With `proposal` there,
+Use `proposal_nodir` only on the slurm head nodes, the only hosts without the tree. With `proposal` there,
 every proposal user vanishes, so slurmctld and `sbatch` reject all jobs and the `AllowGroups` fallback above
 fails. On a host using `proposal`, an unmounted exp tree hides all proposal users.
 
