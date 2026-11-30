@@ -44,8 +44,8 @@ PartitionName=both Nodes=$host MaxTime=5 State=UP AllowGroups=exfel,exfel_prop_s
 PartitionName=acct Nodes=$host MaxTime=5 State=UP AllowAccounts=exfel
 PartitionName=lim Nodes=$host MaxTime=5 State=UP QOS=joblim OverSubscribe=FORCE:4
 CONF
-# fake experiment tree for the prolog tests (tests/slurm.rs creates the proposal dirs)
-install -d -m777 /fake-exp; echo 'exp_dir = /fake-exp' >> /etc/proposal-nss.conf
+# experiment tree at the production path for the prolog tests (tests/slurm.rs creates the proposal dirs)
+install -d -m777 /gpfs/exfel/exp
 echo CgroupPlugin=disabled > /etc/slurm/cgroup.conf
 # Accounting as in production: AccountingStorageEnforce=associations,limits, slurmdbd AllowNoDefAcct=no.
 install -d -o mysql -g mysql /run/mysqld

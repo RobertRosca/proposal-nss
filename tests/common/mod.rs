@@ -34,25 +34,27 @@ pub fn write_atomic(path: &str, content: impl AsRef<[u8]>) -> std::io::Result<()
     std::fs::rename(&tmp, path)
 }
 
-const CONF: &str = "/etc/proposal-nss.conf";
+const NSSWITCH: &str = "/etc/nsswitch.conf";
 
-/// Appends `line` to /etc/proposal-nss.conf for the guard's lifetime, then restores the file.
-pub struct ConfLine(String);
+/// Switches every daemon from `proposal_nodir` to `proposal` (require the proposal dir) by
+/// rewriting /etc/nsswitch.conf for the guard's lifetime, then restores the file.
+pub struct RequirePropDir(String);
 
-impl ConfLine {
-    pub fn add(line: &str) -> Self {
-        let old = std::fs::read_to_string(CONF).unwrap();
-        write_atomic(CONF, format!("{old}\n{line}\n")).unwrap();
+impl RequirePropDir {
+    pub fn new() -> Self {
+        let old = std::fs::read_to_string(NSSWITCH).unwrap();
+        assert!(old.contains("proposal_nodir"), "{old}");
+        write_atomic(NSSWITCH, old.replace("proposal_nodir", "proposal")).unwrap();
         Self(old)
     }
 }
 
-impl Drop for ConfLine {
+impl Drop for RequirePropDir {
     fn drop(&mut self) {
-        write_atomic(CONF, &self.0).unwrap();
+        write_atomic(NSSWITCH, &self.0).unwrap();
     }
 }
 
-pub fn require_prop_dir() -> ConfLine {
-    ConfLine::add("require_prop_dir = true")
+pub fn require_prop_dir() -> RequirePropDir {
+    RequirePropDir::new()
 }
