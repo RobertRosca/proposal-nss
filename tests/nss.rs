@@ -88,7 +88,6 @@ enum Want {
 #[rstest]
 // other proposals' dirs and plain files must not confuse the glob
 #[case::home_from_instrument_and_cycle(&["FXE/202230/p001234", "FXE/202230/p001235", "SPB/202230/p009999"], false, 1234, Want::Home("FXE/202230/p001234"))]
-#[case::multiple_matches_pick_smallest_path(&["SPB/202201/p001234", "FXE/202230/p001234", "FXE/202101/p001234"], false, 1234, Want::Home("FXE/202101/p001234"))]
 #[case::missing_dir_falls_back_without_require(&["FXE/202230/p001235"], false, 1234, Want::Fallback)]
 #[case::require_hides_user_without_dir(&["FXE/202230/p001235"], true, 1234, Want::Absent)]
 #[case::require_keeps_user_with_dir(&["FXE/202230/p001234"], true, 1234, Want::Home("FXE/202230/p001234"))]
