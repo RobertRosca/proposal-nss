@@ -5,49 +5,21 @@ use libnss::interop::Response;
 use libnss::passwd::{Passwd, PasswdHooks};
 use libnss::{libnss_initgroups_hooks, libnss_passwd_hooks};
 
-const EXP_DIR: &str = "/gpfs/exfel/exp";
+mod id;
+mod proposal;
+
+use id::{id_of, id_to_no, name_to_no};
+use proposal::{exists, exp_dir, home, proposal_dir};
+
 const PRIMARY_GID: u32 = 15355; // exfel_prop_syn; unconfirmed in LDAP, tracked in proposal-nss-wok
 const SUPP_GID: u32 = 3555; // exfel
 
 // Why a lookup could not be answered; NotFound is reserved for "answered: absent", so Slurm holds
 // a launch on a transient failure instead of treating the user as gone.
 #[derive(Debug, PartialEq)]
-enum Fail {
+pub(crate) enum Fail {
     TryAgain,
     Unavail,
-}
-
-// Test builds (`--features test-conf`) let each test point the module at its own exp tree. Release
-// builds have no environment lookup, so setuid callers (sudo) cannot redirect it.
-fn exp_dir() -> String {
-    #[cfg(feature = "test-conf")]
-    if let Ok(p) = std::env::var("PROPOSAL_NSS_EXP_DIR") {
-        return p;
-    }
-    EXP_DIR.into()
-}
-
-// uid == gid of the externally managed proposal group: `60{no:06}2`.
-fn id_of(no: u32) -> u32 {
-    600_000_002 + 10 * no
-}
-
-fn id_to_no(id: u32) -> Option<u32> {
-    let d = id.checked_sub(600_000_002).filter(|d| d % 10 == 0)?;
-    Some(d / 10).filter(|n| *n < 1_000_000)
-}
-
-// The proposal group is managed elsewhere (LDAP); a user exists only if it does.
-// We expose no groups, so this lookup cannot recurse into this module.
-// A getgrgid_r failure (sssd/LDAP EAGAIN/EIO, ERANGE at the cap) is TryAgain; POSIX also lets
-// ENOENT/ESRCH/EBADF/EPERM mean "no such group".
-fn exists(no: u32) -> Result<bool, Fail> {
-    use nix::errno::Errno::{EBADF, ENOENT, EPERM, ESRCH};
-    match nix::unistd::Group::from_gid(id_of(no).into()) {
-        Ok(g) => Ok(g.is_some()),
-        Err(ENOENT | ESRCH | EBADF | EPERM) => Ok(false),
-        Err(_) => Err(Fail::TryAgain),
-    }
 }
 
 // NSS service: `proposal` (Strict) or `proposal_nodir` (NoDir).
@@ -55,69 +27,6 @@ fn exists(no: u32) -> Result<bool, Fail> {
 enum Service {
     Strict,
     NoDir,
-}
-
-fn name_to_no(name: &str) -> Option<u32> {
-    let digits = name.strip_prefix("euxfel-p")?;
-    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    digits.parse().ok()
-}
-
-// Home = {exp_dir}/{instrument}/{cycle}/p{no:06}/scratch/.exfl_prop_syn-home. The uid only encodes
-// the proposal number, so find instrument/cycle by scanning {exp_dir}/*/*/p{no:06} (one readdir
-// per instrument; no caching, so new proposals appear immediately). Proposals are unique, so the
-// scan returns on the first match. Only service `proposal` scans. No match, or ENOENT/ENOTDIR on the
-// way, is "no such proposal"; any other I/O error with no match is Unavail. `proposal_nodir` never
-// calls this. We never panic or block on anything but readdir/stat.
-fn proposal_dir(no: u32, exp_dir: &str) -> Result<Option<std::path::PathBuf>, Fail> {
-    use std::io::ErrorKind::{NotADirectory, NotFound};
-    // ENOTDIR: a file where a dir is expected. A symlink loop (ELOOP) is neither, so it is an error.
-    let absent = |e: &std::io::Error| matches!(e.kind(), NotFound | NotADirectory);
-    // Errors do not abort the scan (one unreadable sibling must not hide a readable proposal); they
-    // are remembered and only matter when nothing matched.
-    let err = std::cell::Cell::new(false);
-    let note = |e: &std::io::Error| err.set(err.get() | !absent(e));
-    let children = |dir: &std::path::Path| -> Vec<std::path::PathBuf> {
-        match std::fs::read_dir(dir) {
-            Ok(r) => r
-                .filter_map(|e| match e {
-                    Ok(e) => Some(e.path()),
-                    Err(e) => {
-                        note(&e);
-                        None
-                    }
-                })
-                .collect(),
-            Err(e) => {
-                note(&e);
-                vec![]
-            }
-        }
-    };
-    let p = format!("p{no:06}");
-    let mut found = None;
-    'scan: for inst in children(exp_dir.as_ref()) {
-        for cycle in children(&inst) {
-            let d = cycle.join(&p);
-            match std::fs::metadata(&d) {
-                Ok(m) if m.is_dir() => {
-                    found = Some(d);
-                    break 'scan;
-                }
-                Ok(_) => {}
-                Err(e) => note(&e),
-            }
-        }
-    }
-    if found.is_none() && err.get() { Err(Fail::Unavail) } else { Ok(found) }
-}
-
-// Like nobody on RHEL: "/" is root-owned and always present, so mkhomedir_helper leaves it alone.
-fn home(dir: Option<std::path::PathBuf>) -> String {
-    dir.and_then(|d| d.join("scratch/.exfl_prop_syn-home").to_str().map(String::from))
-        .unwrap_or_else(|| "/".into())
 }
 
 fn passwd(no: u32, dir: Option<std::path::PathBuf>) -> Passwd {
@@ -216,13 +125,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mapping() {
-        assert_eq!(id_to_no(600_000_001), None);
-        assert_eq!(id_to_no(600_000_002), Some(0));
-        assert_eq!(id_to_no(609_005_112), Some(900_511));
-        assert_eq!(id_to_no(609_005_111), None);
-        assert_eq!(id_to_no(609_999_992), Some(999_999));
-        assert_eq!(id_to_no(610_000_002), None);
+    fn passwd_entry() {
         let p = passwd(900_511, None);
         assert_eq!((p.name.as_str(), p.uid, p.gid), ("euxfel-p900511", 609_005_112, 15355));
         assert_eq!(p.gecos, "p900511 user");
@@ -230,9 +133,6 @@ mod tests {
         let d = std::path::PathBuf::from("/x/FXE/202201/p900511");
         assert_eq!(passwd(900_511, Some(d)).dir, "/x/FXE/202201/p900511/scratch/.exfl_prop_syn-home");
         assert_eq!(name_to_no(&p.name), Some(900_511));
-        for bad in ["euxfel-p1234", "euxfel-p1000000", "euxfel-p+12345", "euxfel-p00123x", "root"] {
-            assert_eq!(name_to_no(bad), None, "{bad}");
-        }
     }
 
     #[test]
@@ -244,20 +144,5 @@ mod tests {
         assert_eq!(Errno::last(), Errno::EIO);
         assert_eq!(found::<u32>(Err(Fail::TryAgain)), Response::TryAgain);
         assert_eq!(Errno::last(), Errno::EAGAIN);
-    }
-
-    #[test]
-    fn proposal_dir_distinguishes_absent_from_error() {
-        let tmp = tempfile::tempdir().unwrap();
-        let t = tmp.path();
-        std::fs::create_dir_all(t.join("FXE/202230/p001234")).unwrap();
-        let root = t.to_str().unwrap();
-        assert_eq!(proposal_dir(1234, root).unwrap(), Some(t.join("FXE/202230/p001234")));
-        assert_eq!(proposal_dir(1235, root).unwrap(), None);
-        assert_eq!(proposal_dir(1234, t.join("absent").to_str().unwrap()).unwrap(), None);
-        // a symlink loop is an error, not absence
-        std::os::unix::fs::symlink(t.join("loop"), t.join("loop")).unwrap();
-        assert_eq!(proposal_dir(1235, root), Err(Fail::Unavail));
-        assert_eq!(proposal_dir(1234, root).unwrap(), Some(t.join("FXE/202230/p001234"))); // ELOOP sibling does not hide a match
     }
 }
