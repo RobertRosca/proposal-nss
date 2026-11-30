@@ -6,7 +6,6 @@ use libnss::passwd::{Passwd, PasswdHooks};
 use libnss::{libnss_initgroups_hooks, libnss_passwd_hooks};
 
 const EXP_DIR: &str = "/gpfs/exfel/exp";
-const HOME_FALLBACK_DIR: &str = "/tmp";
 const PRIMARY_GID: u32 = 15355; // exfel_prop_syn; unconfirmed in LDAP, tracked in proposal-nss-wok
 const SUPP_GID: u32 = 3555; // exfel
 
@@ -90,7 +89,7 @@ fn name_to_no(name: &str) -> Option<u32> {
 // the proposal number, so find instrument/cycle by scanning {exp_dir}/*/*/p{no:06} (one readdir
 // per instrument; no caching, so new proposals appear immediately). The scan returns on the first
 // match: a proposal in several cycles/instruments (none on Maxwell) gets whichever readdir lists
-// first. No match, or any I/O error (GPFS unmounted, permissions): {HOME_FALLBACK_DIR}/{name}. With
+// first. No match, or any I/O error (GPFS unmounted, permissions): "/". With
 // `proposal_nodir` the user is still returned (its existence is decided by the group, not
 // the filesystem), and we never panic or block on anything but readdir/stat. With
 // `proposal`, an I/O error other than ENOENT is Unavail rather than "no such proposal".
@@ -137,35 +136,16 @@ fn proposal_dir(no: u32, exp_dir: &str) -> Result<Option<std::path::PathBuf>, Fa
     if found.is_none() && err.get() { Err(Fail::Unavail) } else { Ok(found) }
 }
 
-// Without a proposal dir each user gets its own {HOME_FALLBACK_DIR}/{name}, so
-// mkhomedir_helper never creates one shared, wrongly owned home such as /nonexistent. A squatted
-// fallback (see owned_home) becomes "/": root-owned, so mkhomedir_helper leaves it alone and nobody
-// else controls the user's dotfiles; the user stays resolvable, with a HOME it cannot write.
-fn home(dir: Option<std::path::PathBuf>, name: &str, uid: u32, fallback_dir: &str) -> String {
+// Like nobody on RHEL: "/" is root-owned and always present, so mkhomedir_helper leaves it alone.
+fn home(dir: Option<std::path::PathBuf>) -> String {
     dir.and_then(|d| d.join("scratch/.exfl_prop_syn-home").to_str().map(String::from))
-        .unwrap_or_else(|| {
-            let f = format!("{fallback_dir}/{name}");
-            if owned_home(&f, uid) { f } else { "/".into() }
-        })
-}
-
-// The fallback prefix may be world-writable (/tmp): anyone can pre-create {prefix}/{name}, and
-// mkhomedir_helper keeps an existing path. Accept it only if absent (mkhomedir_helper creates it)
-// or a real dir (lstat: no symlink) owned by `uid` that group and others cannot write (all proposal
-// users share their primary group). Lookup-time only: the path can still appear before
-// mkhomedir_helper runs (TOCTOU), so a root-owned fallback dir is the real fix.
-fn owned_home(p: &str, uid: u32) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match std::fs::symlink_metadata(p) {
-        Ok(m) => m.is_dir() && m.uid() == uid && m.mode() & 0o022 == 0,
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    }
+        .unwrap_or_else(|| "/".into())
 }
 
 fn passwd(no: u32, dir: Option<std::path::PathBuf>) -> Passwd {
     let name = format!("euxfel-p{no:06}");
     Passwd {
-        dir: home(dir, &name, id_of(no), HOME_FALLBACK_DIR),
+        dir: home(dir),
         name,
         passwd: "*".into(), // locked; "x" makes pam_unix look up a shadow entry we don't provide
         uid: id_of(no),
@@ -260,8 +240,7 @@ mod tests {
         let p = passwd(900_511, None);
         assert_eq!((p.name.as_str(), p.uid, p.gid), ("euxfel-p900511", 609_005_112, 15355));
         assert_eq!(p.gecos, "p900511 user");
-        // no proposal dir: per-user home under the fallback dir
-        assert_eq!(p.dir, "/tmp/euxfel-p900511");
+        assert_eq!(p.dir, "/"); // no proposal dir
         let d = std::path::PathBuf::from("/x/FXE/202201/p900511");
         assert_eq!(passwd(900_511, Some(d)).dir, "/x/FXE/202201/p900511/scratch/.exfl_prop_syn-home");
         assert_eq!(name_to_no(&p.name), Some(900_511));
@@ -294,33 +273,5 @@ mod tests {
         std::os::unix::fs::symlink(t.join("loop"), t.join("loop")).unwrap();
         assert_eq!(proposal_dir(1235, root), Err(Fail::Unavail));
         assert_eq!(proposal_dir(1234, root).unwrap(), Some(t.join("FXE/202230/p001234"))); // ELOOP sibling does not hide a match
-    }
-
-    #[test]
-    fn fallback_home_refused_unless_owned() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
-        let tmp = tempfile::tempdir().unwrap();
-        let t = tmp.path();
-        std::fs::create_dir(t.join("own")).unwrap();
-        std::fs::set_permissions(t.join("own"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        symlink(t.join("own"), t.join("link")).unwrap();
-        let me = nix::unistd::geteuid().as_raw();
-        let p = |n: &str| t.join(n).to_str().unwrap().to_string();
-        assert!(owned_home(&p("absent"), me));
-        assert!(owned_home(&p("own"), me));
-        assert!(!owned_home(&p("own"), me + 1), "other owner");
-        assert!(!owned_home(&p("link"), me), "symlink to own dir");
-        for mode in [0o775, 0o757, 0o777] {
-            std::fs::set_permissions(t.join("own"), std::fs::Permissions::from_mode(mode)).unwrap();
-            assert!(!owned_home(&p("own"), me), "{mode:o}");
-        }
-        std::fs::write(t.join("file"), "").unwrap();
-        assert!(!owned_home(&p("file"), me), "plain file");
-        assert!(!owned_home(&p("file/sub"), me), "ENOTDIR");
-        // a dir the test made is never owned by the proposal uid, so passwd hands out "/"
-        let prefix = t.to_str().unwrap();
-        std::fs::create_dir(t.join("euxfel-p900511")).unwrap();
-        assert_eq!(home(None, "euxfel-p900511", 609_005_112, prefix), "/");
-        assert_eq!(home(None, "euxfel-p900512", 609_005_122, prefix), p("euxfel-p900512"));
     }
 }

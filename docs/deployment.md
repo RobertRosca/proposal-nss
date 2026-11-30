@@ -102,12 +102,11 @@ encodes the proposal number, so the module scans `/gpfs/exfel/exp/*/*/p{no:06}` 
 (no cache; new proposals show up at once). The scan stops at the first match, so a proposal
 present in several cycles gets whichever directory the filesystem lists first (none on Maxwell).
 If none match (or the exp tree is unreadable, e.g. GPFS not
-mounted) `pw_dir` is `/tmp/{user}`, e.g. `/tmp/euxfel-p001240`; the user itself stays
+mounted) `pw_dir` is `/` (like `nobody` on RHEL): root-owned and always present, so
+`mkhomedir_helper` leaves it alone and nothing is created. The user itself stays
 visible, since existence is decided by the proposal group (only with `proposal_nodir`). The
-module never creates either directory; the Slurm prolog's `mkhomedir_helper` does.
-
-If the fallback path already exists but is not a directory owned by the proposal user (a symlink,
-another owner, or group/world-writable), `pw_dir` is `/` instead.
+module never creates a home. For a found directory the Slurm prolog's `mkhomedir_helper` creates
+`{dir}/scratch/.exfl_prop_syn-home`; for `/` it sees an existing directory and does nothing.
 
 ### Lookup failures
 
@@ -126,8 +125,8 @@ and the module answers `NOTFOUND`. The `TRYAGAIN` mapping only applies when the 
 ### Require proposal directory
 
 Service `proposal` is for hosts that mount the exp tree (login and compute nodes). A
-proposal user is then visible, to passwd and initgroups lookups alike, only while `/gpfs/exfel/exp/*/*/p{no:06}` exists, so `sudo -u` and job launch fail for a proposal without a
-directory and `pw_dir` is never the fallback home. Only that directory is required; the
+proposal user is then visible, to passwd and initgroups lookups alike, only while `/gpfs/exfel/exp/*/*/p{no:06}` exists. `sudo -u` and job launch fail for a proposal without a
+directory, and `pw_dir` is never `/`. Only that directory is required; the
 `scratch/.exfl_prop_syn-home` home is created by `mkhomedir_helper`.
 
 Use `proposal_nodir` only on the slurm head nodes, the only hosts without the tree. With `proposal` there,
@@ -137,7 +136,7 @@ fails. On a host using `proposal`, an unmounted exp tree hides all proposal user
 Observed with Slurm 24.11.5 and 25.11.5 (tests in `tests/slurm_conf.rs`):
 
 - Directory missing at submit: `sbatch --uid` fails with `Invalid --uid specification` when
-  submitting from a host using `proposal`; the prolog never runs, so no fallback home is created.
+  submitting from a host using `proposal`; the prolog never runs.
 - Directory missing at launch (or vanishes while the job is queued): slurmd cannot resolve the user,
   slurmctld requeues the job and holds it (`Reason=launch_failed_requeued_held`); the node stays idle.
   A held job does not run again by itself, even once the directory is back: `scontrol release <id>` it,

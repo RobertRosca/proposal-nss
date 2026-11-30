@@ -51,7 +51,7 @@ fn dir_of(key: &str, require: bool) -> String {
 
 #[test]
 fn passwd_entry_by_uid_and_name() {
-    let want = format!("{N}:*:{U}:15355:p001234 user:/tmp/{N}:/sbin/nologin");
+    let want = format!("{N}:*:{U}:15355:p001234 user:/:/sbin/nologin");
     assert_eq!(ok("getent", &["passwd", U]).trim(), want);
     assert_eq!(ok("getent", &["passwd", N]).trim(), want);
 }
@@ -88,7 +88,7 @@ enum Want {
 #[rstest]
 // other proposals' dirs and plain files must not confuse the glob
 #[case::home_from_instrument_and_cycle(&["FXE/202230/p001234", "FXE/202230/p001235", "SPB/202230/p009999"], false, 1234, Want::Home("FXE/202230/p001234"))]
-#[case::missing_dir_falls_back_without_require(&["FXE/202230/p001235"], false, 1234, Want::Fallback)]
+#[case::nodir_with_unrelated_dir_is_root(&["FXE/202230/p001235"], false, 1234, Want::Fallback)]
 #[case::require_hides_user_without_dir(&["FXE/202230/p001235"], true, 1234, Want::Absent)]
 #[case::require_keeps_user_with_dir(&["FXE/202230/p001234"], true, 1234, Want::Home("FXE/202230/p001234"))]
 #[case::require_still_needs_group(&["FXE/202230/p001235"], true, 1235, Want::Absent)]
@@ -100,7 +100,7 @@ fn home_dir(#[case] dirs: &[&str], #[case] require: bool, #[case] no: u32, #[cas
     for k in [format!("60{no:06}2"), name.clone()] {
         match &want {
             Want::Home(rel) => assert_eq!(dir_of(&k, require), t.home(rel)),
-            Want::Fallback => assert_eq!(dir_of(&k, require), format!("/tmp/{name}")),
+            Want::Fallback => assert_eq!(dir_of(&k, require), "/"),
             Want::Absent => fails("getent", &["-s", svc(require), "passwd", &k]),
         }
     }
@@ -119,5 +119,5 @@ fn missing_exp_dir_falls_back() {
     // exp tree absent (GPFS not mounted): same fallback as a missing proposal dir
     let t = FakeExp::new(&[]);
     std::fs::remove_dir(t.0.path()).unwrap();
-    assert_eq!(dir_of(U, false), format!("/tmp/{N}"));
+    assert_eq!(dir_of(U, false), "/");
 }
