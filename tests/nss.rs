@@ -51,7 +51,7 @@ fn dir_of(key: &str, require: bool) -> String {
 
 #[test]
 fn passwd_entry_by_uid_and_name() {
-    let want = format!("{N}:*:{U}:15355:p001234 user:/tmp/{N}:/sbin/nologin");
+    let want = format!("{N}:*:{U}:15355:p001234 user:/:/sbin/nologin");
     assert_eq!(ok("getent", &["passwd", U]).trim(), want);
     assert_eq!(ok("getent", &["passwd", N]).trim(), want);
 }
@@ -87,9 +87,9 @@ enum Want {
 // `require` selects the NSS service `proposal` over `proposal_nodir`. Proposal 1235 has no external group.
 #[rstest]
 // other proposals' dirs and plain files must not confuse the glob
-#[case::home_from_instrument_and_cycle(&["FXE/202230/p001234", "FXE/202230/p001235", "SPB/202230/p009999"], false, 1234, Want::Home("FXE/202230/p001234"))]
-#[case::multiple_matches_pick_smallest_path(&["SPB/202201/p001234", "FXE/202230/p001234", "FXE/202101/p001234"], false, 1234, Want::Home("FXE/202101/p001234"))]
-#[case::missing_dir_falls_back_without_require(&["FXE/202230/p001235"], false, 1234, Want::Fallback)]
+#[case::home_from_instrument_and_cycle(&["FXE/202230/p001234", "FXE/202230/p001235", "SPB/202230/p009999"], true, 1234, Want::Home("FXE/202230/p001234"))]
+#[case::nodir_never_scans_so_home_is_root_even_with_dir(&["FXE/202230/p001234"], false, 1234, Want::Fallback)]
+#[case::nodir_with_unrelated_dir_is_root(&["FXE/202230/p001235"], false, 1234, Want::Fallback)]
 #[case::require_hides_user_without_dir(&["FXE/202230/p001235"], true, 1234, Want::Absent)]
 #[case::require_keeps_user_with_dir(&["FXE/202230/p001234"], true, 1234, Want::Home("FXE/202230/p001234"))]
 #[case::require_still_needs_group(&["FXE/202230/p001235"], true, 1235, Want::Absent)]
@@ -101,7 +101,7 @@ fn home_dir(#[case] dirs: &[&str], #[case] require: bool, #[case] no: u32, #[cas
     for k in [format!("60{no:06}2"), name.clone()] {
         match &want {
             Want::Home(rel) => assert_eq!(dir_of(&k, require), t.home(rel)),
-            Want::Fallback => assert_eq!(dir_of(&k, require), format!("/tmp/{name}")),
+            Want::Fallback => assert_eq!(dir_of(&k, require), "/"),
             Want::Absent => fails("getent", &["-s", svc(require), "passwd", &k]),
         }
     }
@@ -115,10 +115,47 @@ fn home_dir(#[case] dirs: &[&str], #[case] require: bool, #[case] no: u32, #[cas
     assert_eq!(out.split_whitespace().skip(1).collect::<Vec<_>>(), want_ids, "{out}");
 }
 
+unsafe extern "C" {
+    // <nss.h>, what `getent -s` uses: sets the services for one database in this process.
+    fn __nss_configure_lookup(db: *const libc::c_char, services: *const libc::c_char) -> libc::c_int;
+}
+
+/// getpwnam_r and getpwuid_r through `files <svc>`, as sudo and slurmd call them: each gives the
+/// return value (0, or the module's errno) and whether an entry was found. getent cannot tell
+/// NOTFOUND from UNAVAIL (exit 2 for both); getpwnam_r returns 0 for NOTFOUND and errno for UNAVAIL.
+fn getpw(svc: &str, no: u32) -> [(i32, bool); 2] {
+    use std::ffi::CString;
+    let services = CString::new(format!("files {svc}")).unwrap();
+    let name = CString::new(format!("euxfel-p{no:06}")).unwrap();
+    // SAFETY: C strings and buffers outlive the calls; nextest runs each test in its own process.
+    unsafe {
+        assert_eq!(__nss_configure_lookup(c"passwd".as_ptr(), services.as_ptr()), 0);
+        let (mut pw, mut buf, mut res) = (std::mem::zeroed::<libc::passwd>(), [0 as libc::c_char; 1024], std::ptr::null_mut());
+        let a = libc::getpwnam_r(name.as_ptr(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut res);
+        let a = (a, !res.is_null());
+        let b = libc::getpwuid_r(600_000_002 + 10 * no, &mut pw, buf.as_mut_ptr(), buf.len(), &mut res);
+        [a, (b, !res.is_null())]
+    }
+}
+
 #[test]
-fn missing_exp_dir_falls_back() {
-    // exp tree absent (GPFS not mounted): same fallback as a missing proposal dir
+fn scan_error_is_eio_and_empty_tree_is_absent() {
     let t = FakeExp::new(&[]);
-    std::fs::remove_dir(t.0.path()).unwrap();
-    assert_eq!(dir_of(U, false), format!("/tmp/{N}"));
+    // an empty tree is an authoritative absence
+    assert_eq!(getpw("proposal", 1234), [(0, false); 2]);
+    // a symlink loop makes read_dir fail with ELOOP, which is neither NotFound nor NotADirectory and fires as root
+    std::os::unix::fs::symlink("loop", t.0.path().join("loop")).unwrap();
+    // SAFETY: as in FakeExp::new.
+    unsafe { std::env::set_var("PROPOSAL_NSS_EXP_DIR", t.0.path().join("loop")) };
+    assert_eq!(getpw("proposal", 1234), [(libc::EIO, false); 2]);
+    assert_eq!(
+        ok("getent", &["-s", "proposal", "initgroups", "euxfel-p001234"])
+            .split_whitespace()
+            .count(),
+        1
+    ); // no gids on a scan error
+    // the group decides first: no proposal group, no scan, no error
+    assert_eq!(getpw("proposal", 1235), [(0, false); 2]);
+    // proposal_nodir never touches the filesystem
+    assert_eq!(getpw("proposal_nodir", 1234), [(0, true); 2]);
 }
