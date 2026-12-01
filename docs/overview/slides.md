@@ -63,7 +63,7 @@ layout: two-cols-header
 
 - Exists only while the proposal group exists
   - Group is still managed in LDAP
-  - Optionally only while the proposal directory exists
+  - On login and compute nodes, also only while the proposal directory exists
 
 </v-clicks>
 
@@ -109,7 +109,8 @@ layout: two-cols-header
   - `initgroups` adds the proposal group and `exfel`
   - Checks the proposal group exists with `getgrgid`
   - No enumeration of 1M users
-  - Reads `/etc/proposal-nss.conf` on every lookup
+  - No config file: gids and the exp tree path are compiled in
+  - One `.so`, two NSS services: `proposal` and `proposal_nodir`
 - `/etc/sudoers.d/proposal-spawner`:
   - Only `xdamnprd` can switch to proposal users
   - Matched by primary group, since user names don't take wildcards
@@ -117,16 +118,6 @@ layout: two-cols-header
 </v-clicks>
 
 ::right::
-
-<v-click>
-
-```
-# /etc/nsswitch.conf
-passwd:     files sss systemd proposal
-group:      files sss systemd proposal
-```
-
-</v-click>
 
 <v-click>
 
@@ -139,12 +130,14 @@ xdamnprd ALL=(%exfel_prop_syn) NOPASSWD: ALL
 
 <v-click>
 
-```ini
-# /etc/proposal-nss.conf
-primary_gid = 15355      # exfel_prop_syn
-supplementary_gid = 3555 # exfel
-# exp_dir = /gpfs/exfel/exp
-# require_prop_dir = false # hosts without the exp tree
+```
+# login and compute nodes
+passwd:     files sss systemd proposal
+group:      files sss systemd proposal
+
+# slurm head nodes (no exp tree)
+passwd:     files sss systemd proposal_nodir
+group:      files sss systemd proposal_nodir
 ```
 
 </v-click>
@@ -157,43 +150,29 @@ layout: two-cols-header
 
 ::left::
 
-```rust
-fn get_entry_by_name(name: String) -> Response<Passwd> {
-    lookup(name_to_no(&name), true, passwd)
-}
+<v-clicks>
 
-// user exists only if the LDAP proposal group does
-// (and, with require_prop_dir, the proposal dir)
-fn live(no: u32, c: &Conf, need_dirs: bool)
-    -> Result<Option<Vec<PathBuf>>, Fail> {
-    if !exists(no)? { return Ok(None); }
-    if !(c.require_prop_dir || need_dirs) {
-        return Ok(Some(vec![]));
-    }
-    match proposal_dirs(no, &c.exp_dir) {
-        Ok(d) if c.require_prop_dir && d.is_empty() => Ok(None),
-        Ok(d) => Ok(Some(d)),
-        Err(e) if c.require_prop_dir => Err(e),
-        Err(_) => Ok(Some(vec![])),
-    }
-}
-```
+- Lookup glue: [`src/lib.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/lib.rs)
+  - `lookup` checks the proposal group, then (with `proposal`) the directory, and maps the result to an NSS status
+  - The user exists only if the proposal group does
+  - With `proposal`, `{exp}/*/*/p{no:06}` must also exist
+  - `proposal_nodir` skips the filesystem check
+- uid and name to proposal number mapping (`id_to_no`, `name_to_no`): [`src/id.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/id.rs)
+
+</v-clicks>
 
 ::right::
 
-```rust
-fn passwd(no: u32, c: &Conf, dirs: Vec<PathBuf>) -> Passwd {
-    Passwd {
-        name: format!("euxfel-p{no:06}"),
-        passwd: "*".into(),
-        uid: id_of(no), // 60{no:06}2
-        gid: c.primary_gid,
-        gecos: format!("p{no:06} user"),
-        dir: home(dirs), // {exp_dir}/*/*/p{no}/scratch/...
-        shell: "/sbin/nologin".into(),
-    }
-}
-```
+<v-clicks>
+
+- Group check, scan and home: [`src/proposal.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/proposal.rs)
+  - `exists` asks `getgrgid` for the proposal group
+  - `proposal_dir` scans the exp tree and stops at the first match
+  - `home` gives `{dir}/scratch/.exfl_prop_syn-home`, or `/` with `proposal_nodir`
+- `passwd` in `src/lib.rs` builds the entry
+  - Primary gid 15355, shell `/sbin/nologin`
+
+</v-clicks>
 
 ---
 layout: two-cols
@@ -301,9 +280,9 @@ layout: two-cols-header
 
 <v-clicks>
 
-- `require_prop_dir` (on by default)
-  - Off on hosts without the exp tree (head/login nodes)
-  - No proposal directory at submit: rejected (if the submit host has it on)
+- `proposal` vs `proposal_nodir`
+  - `proposal_nodir` on slurm head nodes, which lack the exp tree
+  - No proposal directory at submit: rejected (if the submit host uses `proposal`)
   - No directory at launch: job requeued and held until `scontrol release`
 - Prolog/epilog
   - `mkhomedir_helper` creates the home in `scratch`
@@ -317,7 +296,7 @@ layout: two-cols-header
 
 <v-clicks>
 
-- NSS module and config on every host that sees the users
+- NSS module and nsswitch entry on every host that sees the users
   - Including slurmctld
 
 - uid range has to be reserved
