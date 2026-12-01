@@ -58,21 +58,17 @@ pub(crate) fn proposal_dir(no: u32, exp_dir: &str) -> Result<Option<std::path::P
         }
     };
     let p = format!("p{no:06}");
-    let mut found = None;
-    'scan: for inst in children(exp_dir.as_ref()) {
+    for inst in children(exp_dir.as_ref()) {
         for cycle in children(&inst) {
             let d = cycle.join(&p);
             match std::fs::metadata(&d) {
-                Ok(m) if m.is_dir() => {
-                    found = Some(d);
-                    break 'scan;
-                }
+                Ok(m) if m.is_dir() => return Ok(Some(d)),
                 Ok(_) => {}
                 Err(e) => note(&e),
             }
         }
     }
-    if found.is_none() && err.get() { Err(Fail::Unavail) } else { Ok(found) }
+    if err.get() { Err(Fail::Unavail) } else { Ok(None) }
 }
 
 // Like nobody on RHEL: "/" is root-owned and always present, so mkhomedir_helper leaves it alone.
