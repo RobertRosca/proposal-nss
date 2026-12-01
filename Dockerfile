@@ -35,16 +35,26 @@ rm -rf /root/rpmbuild/{BUILD,SOURCES,SRPMS} "$t" "slurm-${SLURM_VERSION}"
 dnf clean all
 EOT
 
-# Stage 2: system dependencies, nextest, fixture users and groups.
-FROM ${EL_IMAGE} AS base
-ARG NEXTEST_VERSION=0.9.151
+# Stage 2: what the RPM build needs (the spec's BuildRequires); shared by the RPM build and the tests.
+# Without Slurm or MariaDB, so the RPM build runs in parallel with stage 1 and edits to `base` keep it.
+FROM ${EL_IMAGE} AS toolchain
 ARG EL_RELEASE
-RUN --mount=type=bind,from=slurm-rpms,source=/root/rpmbuild/RPMS/x86_64,target=/rpms <<EOT
+RUN <<EOT
 #!/bin/bash
 set -euo pipefail
 echo "$EL_RELEASE" > /etc/dnf/vars/releasever
+dnf -y install rust-toolset sudo
+dnf clean all
+EOT
+
+# Stage 3: system dependencies, nextest, fixture users and groups.
+FROM toolchain AS base
+ARG NEXTEST_VERSION=0.9.151
+RUN --mount=type=bind,from=slurm-rpms,source=/root/rpmbuild/RPMS/x86_64,target=/rpms <<EOT
+#!/bin/bash
+set -euo pipefail
 # sssd-client: libnss_sss loads and returns UNAVAIL (no sssd), as ahead of the module in production
-dnf -y install rust-toolset mariadb-server munge sudo sssd-client hostname \
+dnf -y install mariadb-server munge sssd-client hostname \
   /rpms/slurm-[0-9]*.rpm /rpms/slurm-slurmctld-*.rpm /rpms/slurm-slurmd-*.rpm /rpms/slurm-slurmdbd-*.rpm
 dnf clean all
 useradd -r -M -d /var/lib/slurm -s /sbin/nologin slurm # the Debian packages created it
@@ -62,9 +72,10 @@ EOT
 # prebuilt x86_64 glibc binary; use `linux-arm` on aarch64 hosts
 RUN curl -LsSf "https://get.nexte.st/${NEXTEST_VERSION}/linux" | tar zxf - -C /usr/local/bin
 
-# Stage 3: the RPM, built on the shared base so the test stage installs what ships. Export with
+# Stage 4: the RPM, built on the toolchain shared with the tests, so the test stage installs what
+# ships. Export with
 #   docker build --target rpms --output type=local,dest=dist .
-FROM base AS rpm-build
+FROM toolchain AS rpm-build
 RUN dnf -y install rpm-build redhat-rpm-config gcc tar gzip && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
@@ -97,7 +108,7 @@ FROM scratch AS rpms
 COPY --from=rpm-build /root/rpmbuild/RPMS /
 COPY --from=rpm-build /root/rpmbuild/SRPMS /srpms
 
-# Stage 4: install the RPM, build the test binaries, add the test-only setup.
+# Stage 5: install the RPM, build the test binaries, add the test-only setup.
 FROM base AS test
 WORKDIR /src
 # only what the build and tests read, so edits to docs, CI or packaging specs keep the compile layer
