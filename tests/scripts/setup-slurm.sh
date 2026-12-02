@@ -44,8 +44,11 @@ PartitionName=both Nodes=$host MaxTime=5 State=UP AllowGroups=exfel,exfel_prop_s
 PartitionName=acct Nodes=$host MaxTime=5 State=UP AllowAccounts=exfel
 PartitionName=lim Nodes=$host MaxTime=5 State=UP QOS=joblim OverSubscribe=FORCE:4
 CONF
-# experiment tree at the production path for the prolog tests (tests/slurm.rs creates the proposal dirs)
-install -d -m777 /gpfs/exfel/exp
+# experiment tree at the production path for the prolog tests (tests/slurm.rs creates the proposal dirs).
+# Every proposal home is under .by-proposal and the prolog's mkhomedir_helper creates missing parents as
+# root, so p001237's alias must exist before any job runs.
+install -d -m777 /gpfs/exfel/exp /gpfs/exfel/exp/.by-proposal
+ln -sfn /gpfs/exfel/exp/FXE/202201/p001237 /gpfs/exfel/exp/.by-proposal/p001237
 echo CgroupPlugin=disabled > /etc/slurm/cgroup.conf
 # Accounting as in production: AccountingStorageEnforce=associations,limits, slurmdbd AllowNoDefAcct=no.
 install -d -o mysql -g mysql /run/mysqld
