@@ -63,7 +63,6 @@ layout: two-cols-header
 
 - Exists only while the proposal group exists
   - Group is still managed in LDAP
-  - On login and compute nodes, also only while the proposal directory exists
 
 </v-clicks>
 
@@ -109,8 +108,7 @@ layout: two-cols-header
   - `initgroups` adds the proposal group and `exfel`
   - Checks the proposal group exists with `getgrgid`
   - No enumeration of 1M users
-  - No config file: gids and the exp tree path are compiled in
-  - One `.so`, two NSS services: `proposal` and `proposal_nodir`
+  - No config file: gids and the home path are compiled in
 - `/etc/sudoers.d/proposal-spawner`:
   - Only `xdamnprd` can switch to proposal users
   - Matched by primary group, since user names don't take wildcards
@@ -131,13 +129,8 @@ xdamnprd ALL=(%exfel_prop_syn) NOPASSWD: ALL
 <v-click>
 
 ```
-# login and compute nodes
 passwd:     files sss systemd proposal
 group:      files sss systemd proposal
-
-# slurm head nodes (no exp tree)
-passwd:     files sss systemd proposal_nodir
-group:      files sss systemd proposal_nodir
 ```
 
 </v-click>
@@ -153,10 +146,8 @@ layout: two-cols-header
 <v-clicks>
 
 - Lookup glue: [`src/lib.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/lib.rs)
-  - `lookup` checks the proposal group, then (with `proposal`) the directory, and maps the result to an NSS status
+  - `lookup` checks the proposal group and maps the result to an NSS status
   - The user exists only if the proposal group does
-  - With `proposal`, `{exp}/*/*/p{no:06}` must also exist
-  - `proposal_nodir` skips the filesystem check
 - uid and name to proposal number mapping (`id_to_no`, `name_to_no`): [`src/id.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/id.rs)
 
 </v-clicks>
@@ -165,10 +156,9 @@ layout: two-cols-header
 
 <v-clicks>
 
-- Group check, scan and home: [`src/proposal.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/proposal.rs)
+- Group check and home: [`src/proposal.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/proposal.rs)
   - `exists` asks `getgrgid` for the proposal group
-  - `proposal_dir` scans the exp tree and stops at the first match
-  - `home` gives `{dir}/scratch/.exfl_prop_syn-home`, or `/` with `proposal_nodir`
+  - `home` gives `/gpfs/exfel/exp/.by-proposal/p{no:06}/scratch/.exfl_prop_syn-home`
 - `passwd` in `src/lib.rs` builds the entry
   - Primary gid 15355, shell `/sbin/nologin`
 
@@ -208,14 +198,14 @@ layout: two-cols
 ```shellsession
 [xdamnprd@test]$ getent passwd euxfel-p001234
 euxfel-p001234:*:600012342:15355:p001234 user:
-  /gpfs/exfel/exp/<inst>/<cycle>/p001234/scratch/
+  /gpfs/exfel/exp/.by-proposal/p001234/scratch/
   .exfl_prop_syn-home:/sbin/nologin
 ```
 
 ```shellsession
 [xdamnprd@test]$ getent passwd euxfel-p001234
 euxfel-p001234:*:600012342:15355:p001234 user:
-  /gpfs/exfel/exp/<inst>/<cycle>/p001234/scratch/
+  /gpfs/exfel/exp/.by-proposal/p001234/scratch/
   .exfl_prop_syn-home:/sbin/nologin
 
 [xdamnprd@test]$ sudo -u euxfel-p001234 id
@@ -225,7 +215,7 @@ uid=600012342(euxfel-p001234) gid=15355(exfel_prop_syn) ...
 ```shellsession
 [xdamnprd@test]$ getent passwd euxfel-p001234
 euxfel-p001234:*:600012342:15355:p001234 user:
-  /gpfs/exfel/exp/<inst>/<cycle>/p001234/scratch/
+  /gpfs/exfel/exp/.by-proposal/p001234/scratch/
   .exfl_prop_syn-home:/sbin/nologin
 
 [xdamnprd@test]$ sudo -u euxfel-p001234 id
@@ -238,7 +228,7 @@ uid=600012342(euxfel-p001234) gid=15355(exfel_prop_syn) ...
 ```shellsession
 [xdamnprd@test]$ getent passwd euxfel-p001234
 euxfel-p001234:*:600012342:15355:p001234 user:
-  /gpfs/exfel/exp/<inst>/<cycle>/p001234/scratch/
+  /gpfs/exfel/exp/.by-proposal/p001234/scratch/
   .exfl_prop_syn-home:/sbin/nologin
 
 [xdamnprd@test]$ sudo -u euxfel-p001234 id
@@ -280,10 +270,8 @@ layout: two-cols-header
 
 <v-clicks>
 
-- `proposal` vs `proposal_nodir`
-  - `proposal_nodir` on slurm head nodes, which lack the exp tree
-  - No proposal directory at submit: rejected (if the submit host uses `proposal`)
-  - No directory at launch: job requeued and held until `scontrol release`
+- Home
+  - Without an alias, the prolog creates real dirs under `.by-proposal`
 - Prolog/epilog
   - `mkhomedir_helper` creates the home in `scratch`
   - Epilog cleans up files and processes of the synthetic uid

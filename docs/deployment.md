@@ -3,7 +3,7 @@
 The package installs everything it can itself. A host manager (e.g. Puppet) only has to do the following.
 
 Tested in the container image (`Dockerfile`, ci profile): AlmaLinux 9.8 (glibc 2.34), sudo 1.9.17p2,
-Slurm 25.11.5 (built from the SchedMD tarball), MariaDB 10.5, nsswitch `files sss systemd proposal_nodir`
+Slurm 25.11.5 (built from the SchedMD tarball), MariaDB 10.5, nsswitch `files sss systemd proposal`
 without a running sssd. The target runs RHEL 9.8 with the same glibc, sudo and Slurm versions.
 
 ## Must be provided by the site
@@ -17,20 +17,7 @@ without a running sssd. The target runs RHEL 9.8 with the same glibc, sudo and S
 
 ### nsswitch.conf
 
-The package ships one module under two NSS service names. Append the one for the host role to the
-existing `passwd` and `group` lines:
-
-- `proposal`: the proposal directory must exist (login and compute nodes, which mount the exp tree).
-- `proposal_nodir`: the proposal group alone decides (slurm head nodes, without the exp tree).
-
-Head nodes:
-
-```
-passwd:     files sss systemd proposal_nodir
-group:      files sss systemd proposal_nodir
-```
-
-Login and compute nodes:
+The package ships one NSS service, `proposal`. Append it to the existing `passwd` and `group` lines:
 
 ```
 passwd:     files sss systemd proposal
@@ -79,7 +66,6 @@ Proposal users also need a Slurm association, see [association-provisioning.md](
 | File | Notes |
 |------|-------|
 | `/usr/lib64/libnss_proposal.so.2` | The NSS module, service `proposal`. |
-| `/usr/lib64/libnss_proposal_nodir.so.2` | Symlink to the same module, service `proposal_nodir`. |
 
 ## Puppet sketch
 
@@ -92,50 +78,25 @@ file { '/etc/sudoers.d/proposal-spawner':
   validate_cmd => '/usr/sbin/visudo -cf %',
 }
 
-# nsswitch.conf: append `proposal` (login/compute) or `proposal_nodir` (head) to passwd and group in the module that owns the file
+# nsswitch.conf: append `proposal` to passwd and group in the module that owns the file
 ```
 
 ### Home directory
 
-`pw_dir` is `/gpfs/exfel/exp/{instrument}/{cycle}/p{no:06}/scratch/.exfl_prop_syn-home`. The uid only
-encodes the proposal number, so with `proposal` the module scans `/gpfs/exfel/exp/*/*/p{no:06}` on every
-passwd lookup (no cache; new proposals show up at once). `proposal_nodir` never reads the filesystem: its
-`pw_dir` is always `/` (like `nobody` on RHEL), even if the proposal directory exists. `/` is root-owned
-and always present, so `mkhomedir_helper` leaves it alone and nothing is created. The user stays visible, since
-existence is decided by the proposal group. The module never creates a home. For a found directory
-the Slurm prolog's `mkhomedir_helper` creates `{dir}/scratch/.exfl_prop_syn-home`; for `/` it sees an
-existing directory and does nothing.
+`pw_dir` is `/gpfs/exfel/exp/.by-proposal/p{no:06}/scratch/.exfl_prop_syn-home`, where
+`.by-proposal/p{no:06}` links to `{instrument}/{cycle}/p{no:06}`. The module never creates a home; the
+Slurm prolog's `mkhomedir_helper` does.
+
+The production prolog runs `mkhomedir_helper` as root, which creates missing parent directories, so a
+job for a proposal without an alias creates real directories under `.by-proposal`.
 
 ### Lookup failures
 
-A failed `getgrgid_r` (sssd/LDAP `EAGAIN`/`EIO`, or `ERANGE` at the 1 MiB cap) returns `TRYAGAIN`, and
-with `proposal` an I/O error on the exp tree other than `ENOENT`/`ENOTDIR` returns `UNAVAIL`, so callers
-see an error and not an authoritative "no such user". passwd lookups set `errno` to `EAGAIN`
-(`TRYAGAIN`) or `EIO` (`UNAVAIL`). A tree scan error counts only when no proposal directory was
-found in any readable subtree. The libnss glue forces `ENOENT` on every non-success initgroups
-result, so there the status is visible to glibc's source chain but not in `errno`.
+A failed `getgrgid_r` (sssd/LDAP `EAGAIN`/`EIO`, or `ERANGE` at the 1 MiB cap) returns `TRYAGAIN`, so
+callers see an error and not an authoritative "no such user". passwd lookups set `errno` to `EAGAIN`.
+The libnss glue forces `ENOENT` on every non-success initgroups result, so there the status is visible to glibc's source chain but not in `errno`.
 
 Limitation: `getgrgid_r` reports the status of the last group service glibc called. With
-`group: files sss systemd proposal` (or `proposal_nodir`) the module has no group functions, so `systemd` is last and
+`group: files sss systemd proposal` the module has no group functions, so `systemd` is last and
 answers `NOTFOUND`; an `sss` `UNAVAIL` (sssd down or restarting) still gives rc=0 with no result,
 and the module answers `NOTFOUND`. The `TRYAGAIN` mapping only applies when the failure survives to the return code.
-
-### Require proposal directory
-
-Service `proposal` is for hosts that mount the exp tree (login and compute nodes). A
-proposal user is then visible, to passwd and initgroups lookups alike, only while `/gpfs/exfel/exp/*/*/p{no:06}` exists. `sudo -u` and job launch fail for a proposal without a
-directory, and `pw_dir` is never `/`. Only that directory is required; the
-`scratch/.exfl_prop_syn-home` home is created by `mkhomedir_helper`.
-
-Use `proposal_nodir` only on the slurm head nodes, the only hosts without the tree. With `proposal` there,
-every proposal user vanishes, so slurmctld and `sbatch` reject all jobs and the `AllowGroups` fallback above
-fails. On a host using `proposal`, an unmounted exp tree hides all proposal users.
-
-Observed with Slurm 24.11.5 and 25.11.5 (tests in `tests/slurm_conf.rs`):
-
-- Directory missing at submit: `sbatch --uid` fails with `Invalid --uid specification` when
-  submitting from a host using `proposal`; the prolog never runs.
-- Directory missing at launch (or vanishes while the job is queued): slurmd cannot resolve the user,
-  slurmctld requeues the job and holds it (`Reason=launch_failed_requeued_held`); the node stays idle.
-  A held job does not run again by itself, even once the directory is back: `scontrol release <id>` it,
-  and it starts once the requeue delay has passed (`BeginTime`, `AuthInfo=cred_expire` + 1 s, default 121 s).
