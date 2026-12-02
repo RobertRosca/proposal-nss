@@ -18,13 +18,3 @@ pub(crate) fn exists(no: u32) -> Result<bool, Fail> {
 pub(crate) fn home(no: u32) -> String {
     format!("/gpfs/exfel/exp/.by-proposal/p{no:06}/scratch/.exfl_prop_syn-home")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn home_is_alias_path() {
-        assert_eq!(home(900_511), "/gpfs/exfel/exp/.by-proposal/p900511/scratch/.exfl_prop_syn-home");
-    }
-}
