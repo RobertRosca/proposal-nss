@@ -1,5 +1,5 @@
 # Version is overridden by the build target from Cargo.toml.
-%{!?pkg_version:%global pkg_version 0.1.1}
+%{!?pkg_version:%global pkg_version 0.1.2}
 
 Name:           proposal-nss
 Version:        %{pkg_version}
@@ -58,6 +58,10 @@ fi
 %{_libdir}/libnss_proposal_nodir.so.2
 
 %changelog
+* Wed Dec 02 2026 Robert Rosca <32569096+RobertRosca@users.noreply.github.com> - 0.1.2-1
+- Drop the config file; select the variant by NSS service name (proposal, proposal_nodir)
+- Use / as the fallback home; scan the exp tree with read_dir
+
 * Fri Nov 27 2026 Robert Rosca <32569096+RobertRosca@users.noreply.github.com> - 0.1.1-1
 - First release (the v0.1.0 tag is reserved by a deleted immutable release)
 
