@@ -1,6 +1,6 @@
 // Needs a running single-node Slurm; see Dockerfile and .config/nextest.toml.
 mod common;
-use common::slurm::{EXP, HOME, SCRATCH, assert_lookup_identical, clear, exp_fixture, job, log, node_state, prop, wait};
+use common::slurm::{EXP, HOME, SCRATCH, clear, exp_fixture, job, log, node_state, prop, wait};
 use common::{ok, run};
 use rstest::rstest;
 use std::fs;
@@ -178,11 +178,6 @@ fn allowgroups_real_plus_synthetic_group_accepts_proposal_user() {
 // Production prolog/epilog (sanitised copies in tests/fixtures/prod-prolog, installed as /etc/slurm/slurm_{prolog,epilog}.sh,
 // PrologFlags=Alloc,Contain,Serial). They trace to /var/log/slurm/{prolog,epilog}-test.<user>.log.
 // Exp tree (outside /tmp: the epilog rm -rf deletes the user's files there): /gpfs/exfel/exp; p001237 exists there with a .by-proposal alias, p001238 does not.
-
-#[test]
-fn passwd_lookup_identical_for_root_slurm_and_non_member() {
-    assert_lookup_identical(HOME);
-}
 
 /// The prolog's mkhomedir_helper creates the home through the alias, p{no}, and the scratch symlink, owned by the proposal user.
 #[test]

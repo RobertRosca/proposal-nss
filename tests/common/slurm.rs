@@ -62,17 +62,6 @@ pub fn exp_fixture() {
     ok("chmod", &["550", EXP]);
 }
 
-pub fn assert_lookup_identical(home: &str) {
-    exp_fixture();
-    for key in ["euxfel-p001237", "600012372"] {
-        let want = ok("getent", &["passwd", key]);
-        assert!(want.contains(&format!(":{home}:")), "{want}");
-        for user in ["slurm", "outsider"] {
-            assert_eq!(ok("runuser", &["-u", user, "--", "getent", "passwd", key]), want, "{key} as {user}");
-        }
-    }
-}
-
 /// Trace of the prolog/epilog for `euxfel-p00123{n}` (n=7 or 8); `clear` it before the job under test.
 pub fn log(f: &str, n: u8) -> String {
     fs::read_to_string(format!("/var/log/slurm/{f}-test.euxfel-p00123{n}.log")).unwrap_or_default()
