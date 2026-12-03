@@ -33,16 +33,10 @@ fn exists(no: u32) -> Result<bool, Fail> {
     }
 }
 
-// .by-proposal/p{no} links to {instrument}/{cycle}/p{no}; see proposal-nss-54t for missing links.
-fn home(no: u32) -> String {
-    format!("{HOME_PREFIX}/p{no:06}/scratch/.exfl_prop_syn-home")
-}
-
 fn passwd(no: u32) -> Passwd {
-    let name = format!("euxfel-p{no:06}");
     Passwd {
-        dir: home(no),
-        name,
+        dir: format!("{HOME_PREFIX}/p{no:06}/scratch/.exfl_prop_syn-home"),
+        name: format!("euxfel-p{no:06}"),
         passwd: "*".into(), // locked; "x" makes pam_unix look up a shadow entry we don't provide
         uid: id_of(no),
         gid: PRIMARY_GID,
