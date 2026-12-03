@@ -11,6 +11,7 @@ use id::{id_of, id_to_no, name_to_no};
 
 const PRIMARY_GID: u32 = 15355; // exfel_prop_syn; unconfirmed in LDAP, tracked in proposal-nss-wok
 const SUPP_GID: u32 = 3555; // exfel
+const HOME_PREFIX: &str = "/gpfs/exfel/exp/.by-proposal";
 
 // Why a lookup could not be answered; NotFound is reserved for "answered: absent", so Slurm holds
 // a launch on a transient failure instead of treating the user as gone.
@@ -34,7 +35,7 @@ fn exists(no: u32) -> Result<bool, Fail> {
 
 // .by-proposal/p{no} links to {instrument}/{cycle}/p{no}; see proposal-nss-54t for missing links.
 fn home(no: u32) -> String {
-    format!("/gpfs/exfel/exp/.by-proposal/p{no:06}/scratch/.exfl_prop_syn-home")
+    format!("{HOME_PREFIX}/p{no:06}/scratch/.exfl_prop_syn-home")
 }
 
 fn passwd(no: u32) -> Passwd {
