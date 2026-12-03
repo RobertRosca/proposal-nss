@@ -12,6 +12,7 @@ use id::{id_of, id_to_no, name_to_no};
 const PRIMARY_GID: u32 = 15355; // exfel_prop_syn; unconfirmed in LDAP, tracked in proposal-nss-wok
 const SUPP_GID: u32 = 3555; // exfel
 const HOME_PREFIX: &str = "/gpfs/exfel/exp/.by-proposal";
+const HOME_SUFFIX: &str = "scratch/.exfl_prop_syn-home";
 
 // Why a lookup could not be answered; NotFound is reserved for "answered: absent", so Slurm holds
 // a launch on a transient failure instead of treating the user as gone.
@@ -35,7 +36,7 @@ fn exists(no: u32) -> Result<bool, Fail> {
 
 fn passwd(no: u32) -> Passwd {
     Passwd {
-        dir: format!("{HOME_PREFIX}/p{no:06}/scratch/.exfl_prop_syn-home"),
+        dir: format!("{HOME_PREFIX}/p{no:06}/{HOME_SUFFIX}"),
         name: format!("euxfel-p{no:06}"),
         passwd: "*".into(), // locked; "x" makes pam_unix look up a shadow entry we don't provide
         uid: id_of(no),
