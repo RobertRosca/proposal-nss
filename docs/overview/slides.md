@@ -156,7 +156,7 @@ layout: two-cols-header
 
 <v-clicks>
 
-- Group check and home: [`src/proposal.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/proposal.rs)
+- Group check and home: [`src/lib.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/lib.rs)
   - `exists` asks `getgrgid` for the proposal group
   - `home` gives `/gpfs/exfel/exp/.by-proposal/p{no:06}/scratch/.exfl_prop_syn-home`
 - `passwd` in `src/lib.rs` builds the entry
