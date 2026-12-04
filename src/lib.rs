@@ -6,34 +6,38 @@ use libnss::passwd::{Passwd, PasswdHooks};
 use libnss::{libnss_initgroups_hooks, libnss_passwd_hooks};
 
 mod id;
-mod proposal;
 
 use id::{id_of, id_to_no, name_to_no};
-use proposal::{exists, exp_dir, home, proposal_dir};
 
 const PRIMARY_GID: u32 = 15355; // exfel_prop_syn; unconfirmed in LDAP, tracked in proposal-nss-wok
 const SUPP_GID: u32 = 3555; // exfel
+const HOME_PREFIX: &str = "/gpfs/exfel/exp/.by-proposal";
+const HOME_SUFFIX: &str = "scratch/.exfl_prop_syn-home";
 
 // Why a lookup could not be answered; NotFound is reserved for "answered: absent", so Slurm holds
 // a launch on a transient failure instead of treating the user as gone.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Fail {
     TryAgain,
-    Unavail,
 }
 
-// NSS service: `proposal` (Strict) or `proposal_nodir` (NoDir).
-#[derive(Clone, Copy, PartialEq)]
-enum Service {
-    Strict,
-    NoDir,
+// The proposal group is managed elsewhere (LDAP); a user exists only if it does.
+// We expose no groups, so this lookup cannot recurse into this module.
+// A getgrgid_r failure (sssd/LDAP EAGAIN/EIO, ERANGE at the cap) is TryAgain; POSIX also lets
+// ENOENT/ESRCH/EBADF/EPERM mean "no such group".
+fn exists(no: u32) -> Result<bool, Fail> {
+    use nix::errno::Errno::{EBADF, ENOENT, EPERM, ESRCH};
+    match nix::unistd::Group::from_gid(id_of(no).into()) {
+        Ok(g) => Ok(g.is_some()),
+        Err(ENOENT | ESRCH | EBADF | EPERM) => Ok(false),
+        Err(_) => Err(Fail::TryAgain),
+    }
 }
 
-fn passwd(no: u32, dir: Option<std::path::PathBuf>) -> Passwd {
-    let name = format!("euxfel-p{no:06}");
+fn passwd(no: u32) -> Passwd {
     Passwd {
-        dir: home(dir),
-        name,
+        dir: format!("{HOME_PREFIX}/p{no:06}/{HOME_SUFFIX}"),
+        name: format!("euxfel-p{no:06}"),
         passwd: "*".into(), // locked; "x" makes pam_unix look up a shadow entry we don't provide
         uid: id_of(no),
         gid: PRIMARY_GID,
@@ -52,73 +56,43 @@ fn member(gid: u32) -> Group {
     }
 }
 
-// glibc hands the callers the errno left behind on TryAgain/Unavail, and libnss leaves errno
-// untouched on non-success in passwd lookups (a stale one, e.g. EISDIR from our own read, was seen
-// leaking), so set it here: EAGAIN for TryAgain (never ERANGE, which means "grow the buffer"), EIO
-// for Unavail. initgroups overwrites it with ENOENT in the libnss glue (initgroups.rs:37,45).
+// glibc reports the errno left on TryAgain and libnss leaves it stale, so set EAGAIN (never ERANGE,
+// which means "grow the buffer"); the libnss initgroups glue overwrites it with ENOENT.
 fn found<T>(v: Result<Option<T>, Fail>) -> Response<T> {
-    use nix::errno::Errno;
     match v {
         Ok(v) => v.map_or(Response::NotFound, Response::Success),
         Err(Fail::TryAgain) => {
-            Errno::EAGAIN.set();
+            nix::errno::Errno::EAGAIN.set();
             Response::TryAgain
-        }
-        Err(Fail::Unavail) => {
-            Errno::EIO.set();
-            Response::Unavail
         }
     }
 }
 
-// Cheap id/name check first, so misses never touch the group or the exp tree; then the group.
-// With Service::Strict (NSS service `proposal`, hosts that mount the exp tree) the proposal directory
-// must exist too, so nobody can switch to a proposal user without one; `build` gets that dir.
-// Service::NoDir (`proposal_nodir`, hosts without the tree) never reads the filesystem: the group decides
-// and `build` gets None (pw_dir "/").
-fn lookup<T>(no: Option<u32>, svc: Service, build: impl FnOnce(u32, Option<std::path::PathBuf>) -> T) -> Response<T> {
-    found((|| {
-        let Some(n) = no else { return Ok(None) };
-        if !exists(n)? {
-            return Ok(None);
-        }
-        if svc == Service::NoDir {
-            return Ok(Some(build(n, None)));
-        }
-        Ok(proposal_dir(n, &exp_dir())?.map(|d| build(n, Some(d))))
-    })())
+// Cheap id/name check first, so misses never touch the group; then the group decides.
+fn lookup<T>(no: Option<u32>, build: impl FnOnce(u32) -> T) -> Response<T> {
+    found(no.map_or(Ok(None), |n| Ok(exists(n)?.then(|| build(n)))))
 }
 
-// One .so, two NSS services: libnss names the _nss_<ident>_* symbols after the first macro argument,
-// and the RPM symlinks libnss_proposal_nodir.so.2 to libnss_proposal.so.2.
-macro_rules! service {
-    ($ident:ident, $ty:ident) => {
-        struct $ty;
-        libnss_passwd_hooks!($ident, $ty);
-        impl PasswdHooks for $ty {
-            // no enumeration of 1M synthetic users
-            fn get_all_entries() -> Response<Vec<Passwd>> {
-                Response::Success(vec![])
-            }
-            fn get_entry_by_uid(uid: uid_t) -> Response<Passwd> {
-                lookup(id_to_no(uid), Service::$ty, passwd)
-            }
-            fn get_entry_by_name(name: String) -> Response<Passwd> {
-                lookup(name_to_no(&name), Service::$ty, passwd)
-            }
-        }
-        libnss_initgroups_hooks!($ident, $ty);
-        impl InitgroupsHooks for $ty {
-            fn get_entries_by_user(user: String) -> Response<Vec<Group>> {
-                lookup(name_to_no(&user), Service::$ty, |n, _| vec![member(id_of(n)), member(SUPP_GID)])
-            }
-        }
-    };
+struct Proposal;
+libnss_passwd_hooks!(proposal, Proposal);
+impl PasswdHooks for Proposal {
+    // no enumeration of 1M synthetic users
+    fn get_all_entries() -> Response<Vec<Passwd>> {
+        Response::Success(vec![])
+    }
+    fn get_entry_by_uid(uid: uid_t) -> Response<Passwd> {
+        lookup(id_to_no(uid), passwd)
+    }
+    fn get_entry_by_name(name: String) -> Response<Passwd> {
+        lookup(name_to_no(&name), passwd)
+    }
 }
-
-// `proposal`: the proposal dir must exist (login/compute nodes). `proposal_nodir`: the group alone decides (slurm head nodes).
-service!(proposal, Strict);
-service!(proposal_nodir, NoDir);
+libnss_initgroups_hooks!(proposal, Proposal);
+impl InitgroupsHooks for Proposal {
+    fn get_entries_by_user(user: String) -> Response<Vec<Group>> {
+        lookup(name_to_no(&user), |n| vec![member(id_of(n)), member(SUPP_GID)])
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -126,12 +100,10 @@ mod tests {
 
     #[test]
     fn passwd_entry() {
-        let p = passwd(900_511, None);
+        let p = passwd(900_511);
         assert_eq!((p.name.as_str(), p.uid, p.gid), ("euxfel-p900511", 609_005_112, 15355));
         assert_eq!(p.gecos, "p900511 user");
-        assert_eq!(p.dir, "/"); // no proposal dir
-        let d = std::path::PathBuf::from("/x/FXE/202201/p900511");
-        assert_eq!(passwd(900_511, Some(d)).dir, "/x/FXE/202201/p900511/scratch/.exfl_prop_syn-home");
+        assert_eq!(p.dir, "/gpfs/exfel/exp/.by-proposal/p900511/scratch/.exfl_prop_syn-home");
         assert_eq!(name_to_no(&p.name), Some(900_511));
     }
 
@@ -140,8 +112,6 @@ mod tests {
         assert_eq!(found(Ok(None::<u32>)), Response::NotFound);
         assert_eq!(found(Ok(Some(1))), Response::Success(1));
         use nix::errno::Errno;
-        assert_eq!(found::<u32>(Err(Fail::Unavail)), Response::Unavail);
-        assert_eq!(Errno::last(), Errno::EIO);
         assert_eq!(found::<u32>(Err(Fail::TryAgain)), Response::TryAgain);
         assert_eq!(Errno::last(), Errno::EAGAIN);
     }

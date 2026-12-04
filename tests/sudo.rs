@@ -1,15 +1,8 @@
 // Needs sudo, the spawner/other users and packaging/etc/sudoers.d/proposal-spawner; see Dockerfile.
 mod common;
-use common::{ok, run};
+use common::run;
 
 const N: &str = "euxfel-p001234";
-
-// This binary loads the installed release module (no test-conf wrapper), so this covers the RPM's symlink.
-#[test]
-fn installed_nodir_symlink_resolves() {
-    let out = ok("getent", &["-s", "files proposal_nodir", "passwd", N]);
-    assert!(out.starts_with("euxfel-p001234:*:600012342:15355:"), "{out}");
-}
 
 // runuser (as root) starts the session as `user`, then sudo does its own authorisation
 fn sudo<'a>(user: &'a str, args: &[&'a str]) -> (bool, String) {

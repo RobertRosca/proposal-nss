@@ -26,35 +26,3 @@ pub fn ok(cmd: &str, args: &[&str]) -> String {
 pub fn fails(cmd: &str, args: &[&str]) {
     assert!(!run(cmd, args).0, "`{cmd} {}` unexpectedly succeeded", args.join(" "));
 }
-
-/// Replaces a file via rename, so daemons reading it per lookup never see a truncated copy.
-pub fn write_atomic(path: &str, content: impl AsRef<[u8]>) -> std::io::Result<()> {
-    let tmp = format!("{path}.tmp-{}", std::process::id());
-    std::fs::write(&tmp, content)?;
-    std::fs::rename(&tmp, path)
-}
-
-const NSSWITCH: &str = "/etc/nsswitch.conf";
-
-/// Switches every daemon from `proposal_nodir` to `proposal` (require the proposal dir) by
-/// rewriting /etc/nsswitch.conf for the guard's lifetime, then restores the file.
-pub struct RequirePropDir(String);
-
-impl RequirePropDir {
-    pub fn new() -> Self {
-        let old = std::fs::read_to_string(NSSWITCH).unwrap();
-        assert!(old.contains("proposal_nodir"), "{old}");
-        write_atomic(NSSWITCH, old.replace("proposal_nodir", "proposal")).unwrap();
-        Self(old)
-    }
-}
-
-impl Drop for RequirePropDir {
-    fn drop(&mut self) {
-        write_atomic(NSSWITCH, &self.0).unwrap();
-    }
-}
-
-pub fn require_prop_dir() -> RequirePropDir {
-    RequirePropDir::new()
-}

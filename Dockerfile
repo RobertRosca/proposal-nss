@@ -121,8 +121,8 @@ RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked <<EOT
 #!/bin/bash
 set -euo pipefail
 cargo test --release --no-run
-# test-conf module for the nss tests (build-module in .config/nextest.toml, a no-op when nextest reruns it)
-cargo build --lib --features test-conf --target-dir target/test-conf
+# debug module for the nss tests (build-module in .config/nextest.toml, a no-op when nextest reruns it)
+cargo build --lib
 EOT
 # own RUN with a bind mount, so RPM changes (docs, spec) keep the compile layer above
 RUN --mount=type=bind,from=rpm-build,source=/root/rpmbuild/RPMS/x86_64,target=/rpms <<EOT
@@ -133,12 +133,9 @@ dnf -y install /rpms/proposal-nss-[0-9]*.rpm
 dnf clean all
 rpm -q proposal-nss
 test -f /usr/lib64/libnss_proposal.so.2
-test -L /usr/lib64/libnss_proposal_nodir.so.2
 install -m440 packaging/etc/sudoers.d/proposal-spawner /etc/sudoers.d/proposal-spawner
 install -m755 tests/fixtures/prod-prolog/*.sh /etc/slurm/
 # production order (maxwell); without a running sssd, sss returns UNAVAIL and lookups continue.
-# proposal_nodir: the container is head node too, so proposal users without a dir must resolve
-# (slurm_conf tests switch to `proposal`, i.e. require_prop_dir)
-sed -i -E 's/^(passwd|group):.*/\1: files sss systemd proposal_nodir/' /etc/nsswitch.conf
+sed -i -E 's/^(passwd|group):.*/\1: files sss systemd proposal/' /etc/nsswitch.conf
 EOT
 ENTRYPOINT ["cargo", "nextest", "run", "--profile", "ci", "--release"]

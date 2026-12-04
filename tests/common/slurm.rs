@@ -1,4 +1,3 @@
-// Helpers shared by the slurm and slurm_conf test binaries.
 use super::ok;
 use std::ffi::OsStr;
 use std::fs;
@@ -42,6 +41,9 @@ pub fn prop(no: u32) -> Vec<String> {
 }
 
 pub const EXP: &str = "/gpfs/exfel/exp/FXE/202201/p001237";
+/// pw_dir of p001237: the .by-proposal alias (a symlink to EXP created by setup-slurm.sh, before any job
+/// runs: mkhomedir_helper would otherwise create a real dir there).
+pub const HOME: &str = "/gpfs/exfel/exp/.by-proposal/p001237/scratch/.exfl_prop_syn-home";
 pub const SCRATCH: &str = "/fake-scratch/FXE/202201/p001237";
 
 /// Production layout of p001237 (POSIX approximation of the NFSv4 ACLs): p{no} is 0550 xdata:xdata,
@@ -58,19 +60,6 @@ pub fn exp_fixture() {
     }
     ok("chown", &["xdata:xdata", "/gpfs/exfel/exp/FXE/202201", EXP]);
     ok("chmod", &["550", EXP]);
-}
-
-/// The module only needs to traverse the cycle dir to see p{no}: lookups must not depend on the
-/// caller being able to enter the 0550 xdata:xdata p{no} (slurmctld runs as `slurm`, users are non-members).
-pub fn assert_lookup_identical(home: &str) {
-    exp_fixture();
-    for key in ["euxfel-p001237", "600012372"] {
-        let want = ok("getent", &["passwd", key]);
-        assert!(want.contains(&format!(":{home}:")), "{want}");
-        for user in ["slurm", "outsider"] {
-            assert_eq!(ok("runuser", &["-u", user, "--", "getent", "passwd", key]), want, "{key} as {user}");
-        }
-    }
 }
 
 /// Trace of the prolog/epilog for `euxfel-p00123{n}` (n=7 or 8); `clear` it before the job under test.
