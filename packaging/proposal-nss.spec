@@ -50,6 +50,9 @@ visudo -cf packaging/etc/sudoers.d/proposal-spawner
 %{_libdir}/libnss_proposal.so.2
 
 %changelog
+* Thu Dec 10 2026 Robert Rosca <32569096+RobertRosca@users.noreply.github.com> - 0.1.3-1
+- Build pw_dir under /data/exfel/.proposal-usr-home
+
 * Wed Dec 02 2026 Robert Rosca <32569096+RobertRosca@users.noreply.github.com> - 0.1.2-1
 - Drop the config file; one NSS service (proposal)
 - Build pw_dir from the .by-proposal alias, with no filesystem access
