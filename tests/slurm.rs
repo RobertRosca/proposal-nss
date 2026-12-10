@@ -1,12 +1,13 @@
 // Needs a running single-node Slurm; see Dockerfile and .config/nextest.toml.
 mod common;
-use common::slurm::{EXP, HOME, SCRATCH, clear, exp_fixture, job, log, node_state, prop, wait};
+use common::slurm::{clear, job, log, node_state, prop, wait};
 use common::{ok, run};
 use rstest::rstest;
 use std::fs;
 
 const U: &str = "600012342";
 const N: &str = "euxfel-p001234";
+const HOME: &str = "/data/exfel/.proposal-usr-home/p001237";
 
 #[test]
 fn proposal_user_job_submits_nested_job_as_itself() {
@@ -177,41 +178,20 @@ fn allowgroups_real_plus_synthetic_group_accepts_proposal_user() {
 
 // Production prolog/epilog (sanitised copies in tests/fixtures/prod-prolog, installed as /etc/slurm/slurm_{prolog,epilog}.sh,
 // PrologFlags=Alloc,Contain,Serial). They trace to /var/log/slurm/{prolog,epilog}-test.<user>.log.
-// Exp tree (outside /tmp: the epilog rm -rf deletes the user's files there): /gpfs/exfel/exp; p001237 exists there with a .by-proposal alias, p001238 does not.
+// setup-slurm.sh creates the home prefix /data/exfel/.proposal-usr-home (outside /tmp: the epilog rm -rf deletes the user's files there).
 
-/// The prolog's mkhomedir_helper creates the home through the alias, p{no}, and the scratch symlink, owned by the proposal user.
+/// The prolog's mkhomedir_helper creates the home, owned by the proposal user.
 #[test]
-fn prolog_creates_home_through_alias_and_scratch_symlink() {
-    exp_fixture();
-    let _ = fs::remove_dir_all(format!("{SCRATCH}/.exfl_prop_syn-home"));
-    clear(7);
+fn prolog_creates_home() {
+    use std::os::unix::fs::MetadataExt;
+    let _ = fs::remove_dir_all(HOME);
+    clear();
     let (accepted, out) = job("home", &prop(1237), "debug", "echo ran as $(id -un)");
     assert!(accepted && out.contains("ran as euxfel-p001237"), "{out}");
-    assert_eq!(node_state(), "idle", "{}", log("prolog", 7));
-    assert!(std::path::Path::new(HOME).is_dir(), "{HOME} missing");
+    assert_eq!(node_state(), "idle", "{}", log("prolog"));
+    let m = fs::symlink_metadata(HOME).unwrap_or_else(|e| panic!("{HOME}: {e}"));
+    assert!(m.is_dir() && m.uid() == 600012372, "{HOME}");
     assert!(!std::path::Path::new("/home/euxfel-p001237").exists());
-    assert!(fs::symlink_metadata(format!("{EXP}/scratch")).unwrap().is_symlink());
-    let real = format!("{SCRATCH}/.exfl_prop_syn-home");
-    assert_eq!(std::os::unix::fs::MetadataExt::uid(&fs::metadata(&real).unwrap()), 600012372, "{real}");
-}
-
-/// Known risk, proposal-nss-54t: without an alias, mkhomedir_helper (root) creates real dirs under
-/// .by-proposal (p{no} and scratch root-owned, the home owned by the user). Flip this when that is fixed.
-#[test]
-fn prolog_creates_real_dirs_under_by_proposal_without_alias() {
-    use std::os::unix::fs::MetadataExt;
-    let p = "/gpfs/exfel/exp/.by-proposal/p001238";
-    let _ = fs::remove_dir_all(p);
-    clear(8);
-    let (accepted, out) = job("prolog-noalias", &prop(1238), "debug", "true");
-    assert!(accepted, "{out}\nprolog log:\n{}", log("prolog", 8));
-    assert_eq!(node_state(), "idle", "{}", log("prolog", 8));
-    for d in [p.to_string(), format!("{p}/scratch")] {
-        let m = fs::symlink_metadata(&d).unwrap();
-        assert!(m.is_dir() && m.uid() == 0, "{d}");
-    }
-    assert_eq!(fs::metadata(format!("{p}/scratch/.exfl_prop_syn-home")).unwrap().uid(), 600012382);
-    fs::remove_dir_all(p).unwrap();
 }
 
 /// Epilog: pkill -KILL -U $SLURM_UID and find -user $SLURM_UID rm -rf work with the synthetic uid.
@@ -219,18 +199,17 @@ fn prolog_creates_real_dirs_under_by_proposal_without_alias() {
 fn prolog_epilog_cleans_synthetic_uid_files_and_processes() {
     let cmd = "touch /tmp/epilog-junk /var/tmp/epilog-junk /dev/shm/epilog-junk; \
                setsid nohup sleep 4242 >/dev/null 2>&1 & sleep 1";
-    exp_fixture(); // the home is created through its alias, which needs the fixture first
-    clear(7);
+    clear();
     assert!(job("epilog", &prop(1237), "debug", cmd).0);
     for f in ["/tmp/epilog-junk", "/var/tmp/epilog-junk", "/dev/shm/epilog-junk"] {
         assert!(
             wait(30, || !std::path::Path::new(f).exists()),
             "{f} survived; epilog log:\n{}",
-            log("epilog", 7)
+            log("epilog")
         );
     }
     // zombies (unreaped by PID 1) do not count
     let gone = wait(30, || !run("sh", &["-c", "ps -u 600012372 -o stat= | grep -qv ^Z"]).0);
-    assert!(gone, "orphan sleep survived; epilog log:\n{}", log("epilog", 7));
+    assert!(gone, "orphan sleep survived; epilog log:\n{}", log("epilog"));
     assert_eq!(node_state(), "idle");
 }

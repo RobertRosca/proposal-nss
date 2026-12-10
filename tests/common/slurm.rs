@@ -40,36 +40,14 @@ pub fn prop(no: u32) -> Vec<String> {
     vec!["--uid".into(), uid(no), "--gid".into(), "15355".into()]
 }
 
-pub const EXP: &str = "/gpfs/exfel/exp/FXE/202201/p001237";
-/// pw_dir of p001237: the .by-proposal alias (a symlink to EXP created by setup-slurm.sh, before any job
-/// runs: mkhomedir_helper would otherwise create a real dir there).
-pub const HOME: &str = "/gpfs/exfel/exp/.by-proposal/p001237/scratch/.exfl_prop_syn-home";
-pub const SCRATCH: &str = "/fake-scratch/FXE/202201/p001237";
-
-/// Production layout of p001237 (POSIX approximation of the NFSv4 ACLs): p{no} is 0550 xdata:xdata,
-/// so only root and xdata can enter it; scratch is a symlink to a tree whose dir belongs to the
-/// proposal group (rwx for 60001237-part only). Idempotent.
-pub fn exp_fixture() {
-    fs::create_dir_all(SCRATCH).unwrap();
-    ok("chgrp", &["60001237-part", SCRATCH]);
-    ok("chmod", &["770", SCRATCH]);
-    fs::create_dir_all(EXP).unwrap();
-    let link = format!("{EXP}/scratch");
-    if fs::symlink_metadata(&link).is_err() {
-        std::os::unix::fs::symlink(SCRATCH, &link).unwrap();
-    }
-    ok("chown", &["xdata:xdata", "/gpfs/exfel/exp/FXE/202201", EXP]);
-    ok("chmod", &["550", EXP]);
+/// Trace of the prolog/epilog for `euxfel-p001237`; `clear` it before the job under test.
+pub fn log(f: &str) -> String {
+    fs::read_to_string(format!("/var/log/slurm/{f}-test.euxfel-p001237.log")).unwrap_or_default()
 }
 
-/// Trace of the prolog/epilog for `euxfel-p00123{n}` (n=7 or 8); `clear` it before the job under test.
-pub fn log(f: &str, n: u8) -> String {
-    fs::read_to_string(format!("/var/log/slurm/{f}-test.euxfel-p00123{n}.log")).unwrap_or_default()
-}
-
-pub fn clear(n: u8) {
+pub fn clear() {
     for f in ["prolog", "epilog"] {
-        let _ = fs::remove_file(format!("/var/log/slurm/{f}-test.euxfel-p00123{n}.log"));
+        let _ = fs::remove_file(format!("/var/log/slurm/{f}-test.euxfel-p001237.log"));
     }
 }
 
