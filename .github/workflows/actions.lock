@@ -10,7 +10,6 @@ workflows:
         - 'docker/build-push-action@v7.4.0'
         - 'docker/login-action@v4.8.0'
         - 'docker/setup-buildx-action@v4.4.1'
-        - 'dtolnay/rust-toolchain@1.92.0'
         - 'mikepenz/action-junit-report@v6.7.1'
         - 'swatinem/rust-cache@v2.9.3'
         - 'taiki-e/install-action@v2.90.10'
@@ -45,11 +44,6 @@ dependencies:
         commit: 'sha1-f87e5991a6d7451dcb8d9637bfbc97413f497069'
         owner_id: 5429470
         repo_id: 288485773
-    'dtolnay/rust-toolchain@1.92.0':
-        ref: '1.92.0'
-        commit: 'sha1-3334128f4a3bea6d0d6718ee50ff473f7f275e31'
-        owner_id: 1940490
-        repo_id: 260749683
     'mikepenz/action-junit-report@v6.7.1':
         ref: 'v6.7.1'
         commit: 'sha1-a16be3a69023e9bd7e748ede768b3282ea7b30ce'
