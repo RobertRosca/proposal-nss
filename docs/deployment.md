@@ -83,12 +83,9 @@ file { '/etc/sudoers.d/proposal-spawner':
 
 ### Home directory
 
-`pw_dir` is `/gpfs/exfel/exp/.by-proposal/p{no:06}/scratch/.exfl_prop_syn-home`, where
-`.by-proposal/p{no:06}` links to `{instrument}/{cycle}/p{no:06}`. The module never creates a home; the
-Slurm prolog's `mkhomedir_helper` does.
-
-The production prolog runs `mkhomedir_helper` as root, which creates missing parent directories, so a
-job for a proposal without an alias creates real directories under `.by-proposal`.
+`pw_dir` is `/data/exfel/.proposal-usr-home/p{no:06}`; `/data/exfel/.proposal-usr-home` must exist with
+the owner and mode of `/home`. The module never creates a home; the Slurm prolog's `mkhomedir_helper`
+does.
 
 ### Lookup failures
 
