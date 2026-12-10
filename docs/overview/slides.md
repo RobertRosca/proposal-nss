@@ -158,7 +158,7 @@ layout: two-cols-header
 
 - Group check and entry: [`src/lib.rs`](https://github.com/RobertRosca/proposal-nss/blob/main/src/lib.rs)
   - `exists` asks `getgrgid` for the proposal group
-  - `passwd` builds the entry: home `/gpfs/exfel/exp/.by-proposal/p{no:06}/scratch/.exfl_prop_syn-home`, primary gid 15355, shell `/sbin/nologin`
+  - `passwd` builds the entry: home `/data/exfel/.proposal-usr-home/p{no:06}`, primary gid 15355, shell `/sbin/nologin`
 
 </v-clicks>
 
@@ -171,7 +171,7 @@ layout: two-cols
 <v-clicks>
 
 1. Proposal user resolves through NSS
-    - Home is under the proposal's `scratch`
+    - Home is under `/data/exfel/.proposal-usr-home`
 2. `xdamnprd` switches to it with `sudo`
 3. Groups come from `initgroups`
 
@@ -196,15 +196,13 @@ layout: two-cols
 ```shellsession
 [xdamnprd@test]$ getent passwd euxfel-p001234
 euxfel-p001234:*:600012342:15355:p001234 user:
-  /gpfs/exfel/exp/.by-proposal/p001234/scratch/
-  .exfl_prop_syn-home:/sbin/nologin
+  /data/exfel/.proposal-usr-home/p001234:/sbin/nologin
 ```
 
 ```shellsession
 [xdamnprd@test]$ getent passwd euxfel-p001234
 euxfel-p001234:*:600012342:15355:p001234 user:
-  /gpfs/exfel/exp/.by-proposal/p001234/scratch/
-  .exfl_prop_syn-home:/sbin/nologin
+  /data/exfel/.proposal-usr-home/p001234:/sbin/nologin
 
 [xdamnprd@test]$ sudo -u euxfel-p001234 id
 uid=600012342(euxfel-p001234) gid=15355(exfel_prop_syn) ...
@@ -213,8 +211,7 @@ uid=600012342(euxfel-p001234) gid=15355(exfel_prop_syn) ...
 ```shellsession
 [xdamnprd@test]$ getent passwd euxfel-p001234
 euxfel-p001234:*:600012342:15355:p001234 user:
-  /gpfs/exfel/exp/.by-proposal/p001234/scratch/
-  .exfl_prop_syn-home:/sbin/nologin
+  /data/exfel/.proposal-usr-home/p001234:/sbin/nologin
 
 [xdamnprd@test]$ sudo -u euxfel-p001234 id
 uid=600012342(euxfel-p001234) gid=15355(exfel_prop_syn) ...
@@ -226,8 +223,7 @@ uid=600012342(euxfel-p001234) gid=15355(exfel_prop_syn) ...
 ```shellsession
 [xdamnprd@test]$ getent passwd euxfel-p001234
 euxfel-p001234:*:600012342:15355:p001234 user:
-  /gpfs/exfel/exp/.by-proposal/p001234/scratch/
-  .exfl_prop_syn-home:/sbin/nologin
+  /data/exfel/.proposal-usr-home/p001234:/sbin/nologin
 
 [xdamnprd@test]$ sudo -u euxfel-p001234 id
 uid=600012342(euxfel-p001234) gid=15355(exfel_prop_syn) ...
@@ -268,10 +264,8 @@ layout: two-cols-header
 
 <v-clicks>
 
-- Home
-  - Without an alias, the prolog creates real dirs under `.by-proposal`
 - Prolog/epilog
-  - `mkhomedir_helper` creates the home in `scratch`
+  - `mkhomedir_helper` creates the home
   - Epilog cleans up files and processes of the synthetic uid
 
 </v-clicks>
