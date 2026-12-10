@@ -92,10 +92,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Check tag matches Cargo.toml version
+      - name: Check tag matches Cargo.toml and spec changelog versions
         run: |
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
           [ "${GITHUB_REF_NAME#v}" = "$ver" ] || { echo "tag $GITHUB_REF_NAME != Cargo.toml $ver" >&2; exit 1; }
+          top=$(awk '/^%changelog/{f=1; next} f && /^\*/{print $NF; exit}' packaging/proposal-nss.spec)
+          [ "${top%-*}" = "$ver" ] || { echo "spec changelog $top != Cargo.toml $ver" >&2; exit 1; }
       - uses: actions/download-artifact@v8.0.2
         with:
           name: rpms
