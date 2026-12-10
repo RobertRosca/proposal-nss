@@ -4,7 +4,7 @@ use common::{fails, ok};
 
 const U: &str = "600012342";
 const N: &str = "euxfel-p001234";
-const HOME: &str = "/gpfs/exfel/exp/.by-proposal/p001234/scratch/.exfl_prop_syn-home";
+const HOME: &str = "/data/exfel/.proposal-usr-home/p001234";
 
 #[test]
 fn passwd_entry_by_uid_and_name() {
